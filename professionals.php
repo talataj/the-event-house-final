@@ -1,3 +1,7 @@
+<?php
+require_once 'config.php';
+require_once 'professionals-data.php';
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -30,73 +34,23 @@
         <input type="radio" name="service" id="filter-planning">
         <label for="filter-planning" data-ar="تنظيم الفعاليات">Event Planning</label>
         <div class="directory-grid professionals-grid">
-            <article class="directory-card professional-card" data-service="photography" id="arkan">
-                <img class="directory-photo" src="images/photography.png" alt="Illustration of Photography &amp; Event Coverage services" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="التصوير وتغطية الفعاليات">Photography &amp; Event Coverage</p>
-                <h2 data-ar="أركان للتصوير">Arkan Photography</h2>
-                <p class="professional-description" data-ar="التقط اللحظات الخاصة في حفلات الزفاف والاحتفالات الأخرى.">Capture special moments at weddings and other celebrations.</p>
-                <a class="profile-link" href="profile.php" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-            </article>
 
-            <!-- ===== مصورون جدد ===== -->
-            <article class="directory-card professional-card" data-service="photography" id="darwazeh">
-                <img class="directory-photo" src="images/darwazeh.jpeg" alt="Studio Darwazeh logo" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="تصوير الأعراس والخطوبات وصناعة البرومو">Weddings, Engagements &amp; Promo Videos</p>
-                <h2 data-ar="ستوديو دروزة">Studio Darwazeh</h2>
-                <p class="professional-location" data-ar="نابلس، فلسطين">Nablus, Palestine</p>
-                <p class="professional-description" data-ar="مختص بتصوير الأعراس والخطوبات وصناعة فيديوهات البرومو.">Specialized in wedding and engagement photography and promo video production.</p>
-                <a class="profile-link" href="profile.php?id=darwazeh" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-            </article>
-            <article class="directory-card professional-card" data-service="photography" id="faten">
-                <img class="directory-photo" src="images/faten.jpeg" alt="Faten Video Production logo" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="تصوير المناسبات">Event Photography</p>
-                <h2 data-ar="استوديو فاتن">Faten Video Production</h2>
-                <p class="professional-location" data-ar="نابلس، فلسطين">Nablus, Palestine</p>
-                <p class="professional-description" data-ar="مختصة بتصوير المناسبات بمختلف أنواعها.">Specialized in photographing events of all kinds.</p>
-                <a class="profile-link" href="profile.php?id=faten" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-            </article>
-            <article class="directory-card professional-card" data-service="photography" id="m92">
-                <img class="directory-photo" src="images/m92.jpeg" alt="Studio M92 logo" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="تصوير الحفلات">Party &amp; Concert Photography</p>
-                <h2 data-ar="ستوديو M92">Studio M92</h2>
-                <p class="professional-location" data-ar="رام الله، فلسطين">Ramallah, Palestine</p>
-                <p class="professional-description" data-ar="مختص بتصوير الحفلات.">Specialized in photographing parties and live events.</p>
-                <a class="profile-link" href="profile.php?id=m92" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-            </article>
-            <!-- ===== نهاية المصورين الجدد ===== -->
+            <?php foreach ($professionals as $id => $p): ?>
+                <article class="directory-card professional-card" data-service="<?= esc($p['service']) ?>" id="<?= esc($id) ?>">
+                    <img class="directory-photo" src="<?= esc($p['image']) ?>" alt="<?= esc($p['name_en']) ?>" loading="lazy" width="600" height="400">
+                    <p class="professional-service" data-ar="<?= esc($p['service_ar']) ?>"><?= esc($p['service_en']) ?></p>
+                    <h2 data-ar="<?= esc($p['name_ar']) ?>"><?= esc($p['name_en']) ?></h2>
+                    <?php if (!empty($p['location_en'])): ?>
+                        <p class="professional-location" data-ar="<?= esc($p['location_ar']) ?>"><?= esc($p['location_en']) ?></p>
+                    <?php endif; ?>
+                    <p class="professional-description" data-ar="<?= esc($p['desc_ar']) ?>"><?= esc($p['desc_en']) ?></p>
+                    <a class="profile-link" href="professional-profile.php?id=<?= urlencode($id) ?>" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
+                    <?php if (!empty($p['website'])): ?>
+                        <a class="profile-link" href="<?= esc($p['website']) ?>" target="_blank" rel="noopener noreferrer" data-ar="موقع الشركة &larr;">Business website &rarr;</a>
+                    <?php endif; ?>
+                </article>
+            <?php endforeach; ?>
 
-            <article class="directory-card professional-card" data-service="planning" id="lotus">
-                <img class="directory-photo" src="images/planning.png" alt="Illustration of Event Planning services" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="تنظيم الفعاليات">Event Planning</p>
-                <h2 data-ar="لوتس للفعاليات">LOTUS Events</h2>
-                <p class="professional-description" data-ar="احصل على مساعدة في تخطيط وتنظيم مناسبتك من البداية للنهاية.">Get help planning and organizing your event from start to finish.</p>
-                <a class="profile-link" href="profile.php" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-            </article>
-            <article class="directory-card professional-card" data-service="music" id="afandi">
-                <img class="directory-photo" src="images/music.png" alt="Illustration of Wedding &amp; Event Entertainment services" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="ترفيه الأعراس والفعاليات">Wedding &amp; Event Entertainment</p>
-                <h2 data-ar="فرقة أفندي">Afandi Band Group</h2>
-                <p class="professional-description" data-ar="استمتع بالموسيقى الحية والترفيه لمناسبتك الخاصة.">Enjoy live music and entertainment for your special occasion.</p>
-                <a class="profile-link" href="profile.php" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-            </article>
-            <article class="directory-card professional-card" data-service="decoration" id="dina">
-                <img class="directory-photo" src="images/event-hero.png" alt="Illustrative decoration scene" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="الديكور وتنسيق الزهور">Decoration &amp; Floral Styling</p>
-                <h2 data-ar="دينا للفعاليات">Dina Events</h2>
-                <p class="professional-location" data-ar="رام الله ونابلس، فلسطين">Ramallah &amp; Nablus, Palestine</p>
-                <p class="professional-description" data-ar="تنسيق الزهور وطاولات الضيافة وتصميم المناسبات للأعراس والاحتفالات.">Floral arrangements, tablescapes and event styling for weddings and celebrations.</p>
-                <a class="profile-link" href="profile.php" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-                <a class="profile-link" href="https://dinaevents.com/" target="_blank" rel="noopener noreferrer" data-ar="موقع الشركة &larr;">Business website &rarr;</a>
-            </article>
-            <article class="directory-card professional-card" data-service="catering" id="opal">
-                <img class="directory-photo" src="images/catering.png" alt="Illustrative catering scene" loading="lazy" width="600" height="400">
-                <p class="professional-service" data-ar="الضيافة">Catering</p>
-                <h2 data-ar="أوبال للضيافة والفعاليات">OPAL Catering &amp; Event</h2>
-                <p class="professional-location" data-ar="بيت لحم ورام الله، فلسطين">Bethlehem &amp; Ramallah, Palestine</p>
-                <p class="professional-description" data-ar="خدمات الضيافة وتنظيم الفعاليات مع مكاتب في بيت لحم ورام الله.">Catering and event planning services with offices in Bethlehem and Ramallah.</p>
-                <a class="profile-link" href="profile.php" data-ar="عرض الملف &larr;">View Profile &rarr;</a>
-                <!-- OPAL website link removed because it could not be verified as accessible. -->
-            </article>
         </div>
     </fieldset>
 </main>
