@@ -1,3 +1,7 @@
+<?php
+require_once __DIR__ . '/content.php';
+$homeContent = load_page_content('home');
+?>
 <!DOCTYPE html>
 <html>
 <head>
@@ -11,11 +15,10 @@
 
 <section class="hero">
     <div class="hero-copy">
-        <span class="eyebrow" data-ar="خبراء محليون. مناسبات لا تُنسى.">LOCAL EXPERTS. UNFORGETTABLE EVENTS.</span>
-        <h1 data-ar="خطّط<br>لمناسبتك <em>المثالية</em>">Planning Your<br>Perfect <em>Event</em></h1>
-        <P data-ar="اعثر على محترفين موثوقين يساعدونك في تخطيط مناسبتك المثالية. من حفلات الزفاف إلى فعاليات الشركات، لدينا الخبراء المناسبون لك.">
-            Find trusted professionals to help you plan your perfect event. From weddings to corporate events, we have the right experts for you.</P>
-        <a href="services.php" data-ar="استكشف الخدمات">Explore Services</a>
+        <span class="eyebrow" data-ar="<?= content_ar($homeContent, 'hero_eyebrow') ?>"><?= content_en($homeContent, 'hero_eyebrow') ?></span>
+        <h1 data-ar="<?= content_ar($homeContent, 'hero_title') ?>"><?= content_en($homeContent, 'hero_title') ?></h1>
+        <P data-ar="<?= content_ar($homeContent, 'hero_description') ?>"><?= content_en($homeContent, 'hero_description') ?></P>
+        <a href="services.php" data-ar="<?= content_ar($homeContent, 'hero_button') ?>"><?= content_en($homeContent, 'hero_button') ?></a>
         <div class="service-tags" aria-label="Event services">
             <span data-ar="التصوير">Photography</span>
             <span data-ar="دي جي وموسيقى">DJ &amp; Music</span>
@@ -25,7 +28,7 @@
         </div>
     </div>
     <div class="hero-visual">
-        <p class="visual-caption" data-ar="كل تفصيل مهم.<br>اجعل احتفالك لا يُنسى.">Every detail matters.<br>Make your celebration unforgettable.</p>
+        <p class="visual-caption" data-ar="<?= content_ar($homeContent, 'visual_caption') ?>"><?= content_en($homeContent, 'visual_caption') ?></p>
         <img src="images/event-hero.png" alt="Elegant garden reception with flowers, greenery and golden candle holders" width="2048" height="768">
         <!-- Free wedding decoration footage: https://www.pexels.com/video/elegant-wedding-floral-and-light-decoration-36546020/ -->
         <video class="image-badge" autoplay muted loop playsinline controls preload="metadata" aria-label="Wedding floral arrangements and decorative lighting">
@@ -39,9 +42,9 @@
 <!-- Editorial collection of event services -->
 <section class="services editorial-services" aria-labelledby="services-title">
     <header class="services-heading">
-        <p class="services-kicker" data-ar="التفاصيل تصنع اليوم">THE DETAILS MAKE THE DAY</p>
-        <h2 id="services-title" data-ar="<em>خدماتنا</em>">Our <em>Services</em></h2>
-        <p data-ar="من الفكرة الأولى إلى الرقصة الأخيرة. اعثر على الأشخاص الذين يجمعون كل شيء معاً.">From the first idea to the final dance. Find the people who bring it all together.</p>
+        <p class="services-kicker" data-ar="<?= content_ar($homeContent, 'services_kicker') ?>"><?= content_en($homeContent, 'services_kicker') ?></p>
+        <h2 id="services-title" data-ar="<?= content_ar($homeContent, 'services_title') ?>"><?= content_en($homeContent, 'services_title') ?></h2>
+        <p data-ar="<?= content_ar($homeContent, 'services_description') ?>"><?= content_en($homeContent, 'services_description') ?></p>
     </header>
     <div class="editorial-grid">
         <a class="service-tile service-tile-1" href="services.php" aria-label="Explore Photography">
@@ -94,9 +97,9 @@
 <!-- Featured Professionals: discover local event experts -->
 <section class="featured-professionals" aria-labelledby="professionals-title">
     <header class="services-heading">
-        <p class="services-kicker" data-ar="الأشخاص وراء اللحظات">THE PEOPLE BEHIND THE MOMENTS</p>
-        <h2 id="professionals-title" data-ar="المحترفون <em>المميزون</em>">Featured <em>Professionals</em></h2>
-        <p data-ar="تعرّف على المواهب المحلية التي تجعل كل تفصيل شخصياً.">Meet the local talent who make every detail feel personal.</p>
+        <p class="services-kicker" data-ar="<?= content_ar($homeContent, 'professionals_kicker') ?>"><?= content_en($homeContent, 'professionals_kicker') ?></p>
+        <h2 id="professionals-title" data-ar="<?= content_ar($homeContent, 'professionals_title') ?>"><?= content_en($homeContent, 'professionals_title') ?></h2>
+        <p data-ar="<?= content_ar($homeContent, 'professionals_description') ?>"><?= content_en($homeContent, 'professionals_description') ?></p>
     </header>
     <div class="professionals-grid">
         <article class="professional-card">
@@ -133,8 +136,8 @@
 <!-- How It Works: a simple journey from browsing to booking -->
 <section class="how-it-works journey" aria-labelledby="how-title">
     <header class="journey-heading">
-        <p data-ar="رحلة بسيطة">A SIMPLE JOURNEY</p>
-        <h2 id="how-title" data-ar="كيف يعمل">How It Works</h2>
+        <p data-ar="<?= content_ar($homeContent, 'how_kicker') ?>"><?= content_en($homeContent, 'how_kicker') ?></p>
+        <h2 id="how-title" data-ar="<?= content_ar($homeContent, 'how_title') ?>"><?= content_en($homeContent, 'how_title') ?></h2>
     </header>
     <svg class="journey-line" viewBox="0 0 1100 600" fill="none" aria-hidden="true">
         <path d="M240 200 C390 350 530 140 680 250 S1050 510 790 490 S480 380 310 470"/>

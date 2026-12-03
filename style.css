@@ -1076,7 +1076,31 @@ section.about-values { max-width: none; margin: 80px 0; padding: 40px 0 0; borde
 .contact-form input, .contact-form textarea { width: 100%; min-width: 0; padding: 13px 16px; background: #fffdf8; border: 1px solid #d8caba; border-radius: 8px; color: #30251f; font: inherit; }
 .contact-form textarea { resize: vertical; }
 .contact-form input:focus-visible, .contact-form textarea:focus-visible { outline: 2px solid #a68b66; outline-offset: 3px; }
-.contact-form button { justify-self: start; margin-top: 14px; padding: 13px 20px; border: 0; border-radius: 6px; background: #e4dbcf; color: #796b60; font: inherit; cursor: not-allowed; }
+.contact-form button {
+    justify-self: stretch;
+    margin-top: 14px;
+    padding: 13px 20px;
+    border: 0;
+    border-radius: 6px;
+    background: #c5a35e;
+    color: #254333;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    pointer-events: auto;
+    opacity: 1;
+    transition: background 0.2s ease;
+}
+
+.contact-form button:not(:disabled):hover {
+    background: #b79550;
+}
+
+.contact-form button:disabled {
+    background: #e4dbcf;
+    color: #796b60;
+    cursor: not-allowed;
+}
 
 @media (max-width: 700px) {
     .contact-page { margin: 48px auto 56px; padding: 0 20px; }
