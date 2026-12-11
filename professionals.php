@@ -1,4 +1,3 @@
-
 <?php
 require_once __DIR__ . '/config.php';
 
@@ -45,6 +44,15 @@ if (
 ) {
     $type = 'all';
 }
+
+// Get search term
+$q = $_GET['q'] ?? '';
+
+if (!is_string($q)) {
+    $q = '';
+}
+
+$q = trim(mb_substr($q, 0, 100, 'UTF-8'));
 
 // Get services, providers and ratings
 $sql = "
@@ -107,6 +115,64 @@ if ($type !== 'all') {
     $params[] = $type;
 }
 
+// Search by service name, description or provider name
+if ($q !== '') {
+
+    // Escape LIKE wildcards typed by the user
+    $like = '%' . str_replace(
+                    ['\\', '%', '_'],
+                    ['\\\\', '\\%', '\\_'],
+                    $q
+            ) . '%';
+
+    // Categories whose Arabic or English name matches the search
+    // (so searching "ديكور" or "decor" finds Decoration services)
+    $matched_types = [];
+
+    foreach ($categories as $key => $category) {
+
+        if (
+                mb_stripos($category['ar'], $q, 0, 'UTF-8') !== false ||
+                mb_stripos($category['en'], $q, 0, 'UTF-8') !== false
+        ) {
+            $matched_types[] = $key;
+        }
+    }
+
+    $type_condition = '';
+
+    if (!empty($matched_types)) {
+
+        $placeholders = implode(
+                ',',
+                array_fill(0, count($matched_types), '?')
+        );
+
+        $type_condition =
+                " OR services.service_type IN ($placeholders)";
+    }
+
+    $sql .= "
+        AND (
+            services.service_name LIKE ?
+            OR services.description LIKE ?
+            OR users.name LIKE ?
+            $type_condition
+        )
+    ";
+
+    $params[] = $like;
+    $params[] = $like;
+    $params[] = $like;
+
+    foreach ($matched_types as $matched_type) {
+        $params[] = $matched_type;
+    }
+}
+
+// Keep the search term in the category links
+$q_param = $q !== '' ? '&q=' . urlencode($q) : '';
+
 $sql .= "
     ORDER BY services.created_at DESC,
              services.id DESC
@@ -137,6 +203,62 @@ $services = $stmt->fetchAll();
     <link rel="stylesheet" href="style.css?v=17">
 
     <style>
+
+        /* Search bar */
+
+        .directory-search {
+            display: flex;
+            gap: 10px;
+            max-width: 560px;
+            margin: 20px 0 0;
+        }
+
+        .directory-search input[type="search"] {
+            flex: 1;
+            min-width: 0;
+            padding: 12px 18px;
+            font: inherit;
+            font-size: 14px;
+            color: #284739;
+            background: #ffffff;
+            border: 1px solid #d8d0c2;
+            border-radius: 999px;
+            outline: none;
+        }
+
+        .directory-search input[type="search"]:focus {
+            border-color: #c7a35b;
+            box-shadow: 0 0 0 3px rgba(199, 163, 91, 0.15);
+        }
+
+        .directory-search button {
+            padding: 12px 24px;
+            font: inherit;
+            font-size: 14px;
+            font-weight: 700;
+            color: #203728;
+            background: #c7a35b;
+            border: none;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+
+        .directory-search button:hover {
+            background: #b6944e;
+        }
+
+        .search-summary {
+            margin: 14px 0 0;
+            font-size: 14px;
+            color: #897567;
+        }
+
+        .search-summary a {
+            color: #284739;
+            font-weight: 600;
+            margin-inline-start: 8px;
+        }
 
         .dynamic-filters {
             display: flex;
@@ -284,9 +406,66 @@ $services = $stmt->fetchAll();
 
         </legend>
 
+        <!-- Search -->
+
+        <form class="directory-search"
+              action="professionals.php"
+              method="get"
+              role="search">
+
+            <?php if ($type !== 'all'): ?>
+
+                <input type="hidden"
+                       name="type"
+                       value="<?= e($type) ?>">
+
+            <?php endif; ?>
+
+            <input type="search"
+                   name="q"
+                   value="<?= e($q) ?>"
+                   maxlength="100"
+                   placeholder="Search by service or provider name"
+                   data-ph-en="Search by service or provider name"
+                   data-ph-ar="ابحث باسم الخدمة أو مقدم الخدمة"
+                   aria-label="Search">
+
+            <button type="submit"
+                    data-ar="بحث">
+
+                Search
+
+            </button>
+
+        </form>
+
+        <?php if ($q !== ''): ?>
+
+            <p class="search-summary">
+
+                <?= count($services) ?>
+
+                <span data-ar="نتيجة لـ">
+                    result(s) for
+                </span>
+
+                "<?= e($q) ?>"
+
+                <a href="professionals.php<?= $type !== 'all' ? '?type=' . urlencode($type) : '' ?>"
+                   data-ar="مسح البحث">
+
+                    Clear search
+
+                </a>
+
+            </p>
+
+        <?php endif; ?>
+
+
         <div class="dynamic-filters">
 
-            <a href="professionals.php"
+            <a href="professionals.php<?= $q !== '' ? '?q=' . urlencode($q) : '' ?>"
                class="<?= $type === 'all' ? 'active' : '' ?>"
                data-ar="كل المحترفين">
 
@@ -296,7 +475,7 @@ $services = $stmt->fetchAll();
 
             <?php foreach ($categories as $key => $category): ?>
 
-                <a href="professionals.php?type=<?= urlencode($key) ?>"
+                <a href="professionals.php?type=<?= urlencode($key) ?><?= $q_param ?>"
                    class="<?= $type === $key ? 'active' : '' ?>"
                    data-ar="<?= e($category['ar']) ?>">
 
@@ -323,11 +502,23 @@ $services = $stmt->fetchAll();
 
                     </h2>
 
-                    <p data-ar="لا توجد خدمات ضمن هذا التصنيف حاليًا.">
+                    <?php if ($q !== ''): ?>
 
-                        There are no services in this category yet.
+                        <p data-ar="لم نجد نتائج مطابقة لبحثك. جرّب كلمات مختلفة.">
 
-                    </p>
+                            No results match your search. Try different words.
+
+                        </p>
+
+                    <?php else: ?>
+
+                        <p data-ar="لا توجد خدمات ضمن هذا التصنيف حاليًا.">
+
+                            There are no services in this category yet.
+
+                        </p>
+
+                    <?php endif; ?>
 
                     <a class="profile-link"
                        href="professionals.php"
@@ -362,6 +553,15 @@ $services = $stmt->fetchAll();
                             $service['average_rating'] !== null
                                     ? (float) $service['average_rating']
                                     : null;
+
+                    // Profile link: pass BOTH provider id and service id
+                    $profile_url =
+                            'professional-profile.php?id='
+                            . (int) $service['provider_id']
+                            . '&service='
+                            . (int) $service['service_id']
+                            . '#service-'
+                            . (int) $service['service_id'];
 
                     ?>
 
@@ -531,10 +731,10 @@ $services = $stmt->fetchAll();
                         </p>
 
 
-                        <!-- Provider Profile -->
+                        <!-- Provider Profile (with selected service) -->
 
                         <a class="profile-link"
-                           href="professional-profile.php?id=<?= (int) $service['provider_id'] ?>"
+                           href="<?= e($profile_url) ?>"
                            data-ar="عرض الملف &larr;">
 
                             View Profile &rarr;

@@ -7,9 +7,17 @@ if (empty($_SESSION['contact_csrf'])) {
     $_SESSION['contact_csrf'] = bin2hex(random_bytes(32));
 }
 
+// Logged-in account (name and email come from the account)
+$account = is_logged_in() ? current_user() : null;
+
 $name = '';
 $email = '';
 $message = '';
+
+if ($account) {
+    $name = $account['name'];
+    $email = $account['email'];
+}
 
 $notice = $_SESSION['contact_notice'] ?? '';
 unset($_SESSION['contact_notice']);
@@ -27,26 +35,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = $read('email');
     $message = $read('message');
 
+    // Logged-in users always send with their own account details
+    if ($account) {
+        $name = $account['name'];
+        $email = $account['email'];
+    }
+
     if (
-            !is_string($token) ||
-            !hash_equals($_SESSION['contact_csrf'], $token)
+        !is_string($token) ||
+        !hash_equals($_SESSION['contact_csrf'], $token)
     ) {
         http_response_code(403);
         $notice = 'security';
 
     } elseif (
-            mb_strlen($name) < 2 ||
-            mb_strlen($name) > 150 ||
-            strlen($email) > 255 ||
-            !filter_var($email, FILTER_VALIDATE_EMAIL) ||
-            mb_strlen($message) < 10 ||
-            mb_strlen($message) > 5000
+        mb_strlen($name) < 2 ||
+        mb_strlen($name) > 150 ||
+        strlen($email) > 255 ||
+        !filter_var($email, FILTER_VALIDATE_EMAIL) ||
+        mb_strlen($message) < 10 ||
+        mb_strlen($message) > 5000
     ) {
         http_response_code(422);
         $notice = 'invalid';
 
     } elseif (
-            time() - (int) ($_SESSION['contact_last_sent'] ?? 0) < 30
+        time() - (int) ($_SESSION['contact_last_sent'] ?? 0) < 30
     ) {
         http_response_code(429);
         $notice = 'wait';
@@ -56,15 +70,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
 
             $stmt = db()->prepare(
-                    "INSERT INTO contact_messages
+                "INSERT INTO contact_messages
                  (name, email, message)
                  VALUES (?, ?, ?)"
             );
 
             $stmt->execute([
-                    $name,
-                    $email,
-                    $message
+                $name,
+                $email,
+                $message
             ]);
 
             $_SESSION['contact_last_sent'] = time();
@@ -72,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['contact_notice'] = 'success';
 
             $_SESSION['contact_csrf'] =
-                    bin2hex(random_bytes(32));
+                bin2hex(random_bytes(32));
 
             header('Location: contact.php', true, 303);
             exit;
@@ -90,30 +104,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $notices = [
 
-        'success' => [
-                'Your message has been sent successfully!',
-                'تم إرسال رسالتك بنجاح!'
-        ],
+    'success' => [
+        'Your message has been sent successfully!',
+        'تم إرسال رسالتك بنجاح!'
+    ],
 
-        'security' => [
-                'Invalid security token. Refresh the page and try again.',
-                'رمز الحماية غير صالح. حدّث الصفحة وحاول مجدداً.'
-        ],
+    'security' => [
+        'Invalid security token. Refresh the page and try again.',
+        'رمز الحماية غير صالح. حدّث الصفحة وحاول مجدداً.'
+    ],
 
-        'invalid' => [
-                'Enter a valid name, email and a message of 10–5000 characters.',
-                'أدخل اسماً وبريداً صالحين ورسالة من 10 إلى 5000 حرف.'
-        ],
+    'invalid' => [
+        'Enter a valid name, email and a message of 10–5000 characters.',
+        'أدخل اسماً وبريداً صالحين ورسالة من 10 إلى 5000 حرف.'
+    ],
 
-        'wait' => [
-                'Please wait 30 seconds between messages.',
-                'يرجى الانتظار 30 ثانية بين الرسائل.'
-        ],
+    'wait' => [
+        'Please wait 30 seconds between messages.',
+        'يرجى الانتظار 30 ثانية بين الرسائل.'
+    ],
 
-        'error' => [
-                'Unable to send your message. Please try again.',
-                'تعذر إرسال رسالتك. يرجى المحاولة مجدداً.'
-        ]
+    'error' => [
+        'Unable to send your message. Please try again.',
+        'تعذر إرسال رسالتك. يرجى المحاولة مجدداً.'
+    ]
 ];
 
 $content = load_page_content('contact');
@@ -180,6 +194,11 @@ $content = load_page_content('contact');
         .contact-notice-error {
             background: #f8e7e5;
             color: #a83232;
+        }
+
+        .contact-form input[readonly] {
+            background: #f1ede4;
+            cursor: not-allowed;
         }
 
     </style>
@@ -267,18 +286,30 @@ $content = load_page_content('contact');
 
 
             <?php if (
-                    is_string($notice) &&
-                    isset($notices[$notice])
+                is_string($notice) &&
+                isset($notices[$notice])
             ): ?>
 
                 <p role="status"
                    class="contact-notice <?= $notice === 'success'
-                           ? 'contact-notice-success'
-                           : 'contact-notice-error' ?>"
+                       ? 'contact-notice-success'
+                       : 'contact-notice-error' ?>"
                    data-ar="<?= e($notices[$notice][1]) ?>">
 
                     <?= e($notices[$notice][0]) ?>
 
+                </p>
+
+            <?php endif; ?>
+
+
+            <?php if ($account): ?>
+
+                <p>
+                    <a href="my_messages.php"
+                       data-ar="رسائلي وردودها">
+                        View my messages and replies &rarr;
+                    </a>
                 </p>
 
             <?php endif; ?>
@@ -309,6 +340,7 @@ $content = load_page_content('contact');
                        minlength="2"
                        maxlength="150"
                        value="<?= e($name) ?>"
+                    <?= $account ? 'readonly' : '' ?>
                        required>
 
 
@@ -325,6 +357,7 @@ $content = load_page_content('contact');
                        autocomplete="email"
                        maxlength="255"
                        value="<?= e($email) ?>"
+                    <?= $account ? 'readonly' : '' ?>
                        required>
 
 

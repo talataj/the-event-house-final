@@ -62,8 +62,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
 
+        // Approve service
+        if ($action === 'approve_service') {
+
+            $section = 'services';
+
+            $stmt = $pdo->prepare(
+                    "UPDATE services
+                 SET status = 'approved'
+                 WHERE id = ? AND status = 'pending'"
+            );
+
+            $stmt->execute([$id]);
+
+            if ($stmt->rowCount() > 0) {
+                $message = 'service_approved';
+            }
+
+        }
+
+        // Reject service
+        elseif ($action === 'reject_service') {
+
+            $section = 'services';
+
+            $stmt = $pdo->prepare(
+                    "UPDATE services
+                 SET status = 'rejected'
+                 WHERE id = ? AND status = 'pending'"
+            );
+
+            $stmt->execute([$id]);
+
+            if ($stmt->rowCount() > 0) {
+                $message = 'service_rejected';
+            }
+
+        }
+
         // Cancel booking
-        if ($action === 'cancel_booking') {
+        elseif ($action === 'cancel_booking') {
 
             $section = 'bookings';
 
@@ -168,6 +206,7 @@ $services = $pdo->query(
         s.price,
         s.service_image,
         s.provider_id,
+        s.status,
 
         u.name AS provider_name
 
@@ -303,6 +342,18 @@ foreach ($bookings as $booking) {
 }
 
 
+// Unread client messages
+$unread_messages = 0;
+
+try {
+    $unread_messages = (int) $pdo->query(
+            "SELECT COUNT(*) FROM contact_messages WHERE status = 'unread'"
+    )->fetchColumn();
+} catch (PDOException $ex) {
+    error_log($ex->getMessage());
+}
+
+
 // Service categories
 $categories = [
 
@@ -327,6 +378,12 @@ $messages = [
 
         'review_deleted' =>
                 'Review deleted successfully!',
+
+        'service_approved' =>
+                'Service approved successfully!',
+
+        'service_rejected' =>
+                'Service rejected successfully!',
 
         'error' =>
                 'Unable to complete this action.'
@@ -1019,6 +1076,33 @@ unset(
 
         </a>
 
+
+        <!-- Messages -->
+
+        <a href="admin_messages.php">
+
+            <svg viewBox="0 0 24 24"
+                 fill="none"
+                 stroke="currentColor"
+                 stroke-width="1.5"
+                 aria-hidden="true">
+
+                <rect x="3" y="5"
+                      width="18" height="14" rx="2"/>
+
+                <path d="m3 7 9 6 9-6"/>
+
+            </svg>
+
+            <strong>Messages</strong>
+
+            <span>Client inquiries<?= $unread_messages > 0 ? ' (' . $unread_messages . ' new)' : '' ?></span>
+
+            <span class="shortcut-arrow"
+                  aria-hidden="true">&nearr;</span>
+
+        </a>
+
     </nav>
 
 
@@ -1555,8 +1639,34 @@ unset(
                             <td>
 
                                 <div class="admin-user-actions admin-service-actions">
+
+                                    <?php if ($service['status'] === 'pending'): ?>
+
+                                        <form action="admindashboard.php#services" method="post">
+                                            <input type="hidden" name="csrf_token" value="<?= e($_SESSION['admin_csrf']) ?>">
+                                            <input type="hidden" name="id" value="<?= (int) $service['id'] ?>">
+                                            <input type="hidden" name="action" value="approve_service">
+                                            <button type="submit" class="admin-edit-button">Approve</button>
+                                        </form>
+
+                                        <form action="admindashboard.php#services" method="post">
+                                            <input type="hidden" name="csrf_token" value="<?= e($_SESSION['admin_csrf']) ?>">
+                                            <input type="hidden" name="id" value="<?= (int) $service['id'] ?>">
+                                            <input type="hidden" name="action" value="reject_service">
+                                            <button type="submit" class="admin-danger-button">Reject</button>
+                                        </form>
+
+                                    <?php else: ?>
+
+                                        <span class="booking-status status-<?= e($service['status']) ?>">
+                                            <?= e(ucfirst($service['status'])) ?>
+                                        </span>
+
+                                    <?php endif; ?>
+
                                     <a class="admin-edit-button" href="admineditservice.php?id=<?= (int) $service['id'] ?>">Edit</a>
                                     <a class="admin-danger-button" href="admindeleteservice.php?id=<?= (int) $service['id'] ?>">Delete</a>
+
                                 </div>
 
                                 <a href="professional-profile.php?id=<?= (int) $service['provider_id'] ?>">

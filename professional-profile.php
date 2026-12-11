@@ -1,12 +1,16 @@
-
 <?php
 require_once __DIR__ . '/config.php';
 
 // Get provider ID
 $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
 
+// Get selected service ID (optional)
+$selected_service_id = filter_input(INPUT_GET, 'service', FILTER_VALIDATE_INT);
+
 $provider = null;
 $services = [];
+$display_services = [];
+$is_filtered = false;
 $reviews = [];
 $notFound = true;
 $review_count = 0;
@@ -71,6 +75,26 @@ if ($id && $id > 0) {
         $stmt->execute([$id]);
 
         $services = $stmt->fetchAll();
+
+        // Decide which services to display:
+        // if a valid service of this provider was selected, show only it
+        $display_services = $services;
+
+        if ($selected_service_id && $selected_service_id > 0) {
+
+            foreach ($services as $candidate) {
+
+                if ((int) $candidate['id'] === $selected_service_id) {
+
+                    $display_services = [$candidate];
+                    $is_filtered = true;
+                    break;
+
+                }
+
+            }
+
+        }
 
 
         // Get verified customer reviews
@@ -284,6 +308,18 @@ if ($notFound) {
             border: 1px solid #eadfce;
             border-radius: 20px;
             text-align: center;
+        }
+
+
+        /* Link to show all services of the provider */
+
+        .show-all-services {
+            display: inline-block;
+            margin: 0 0 25px;
+            color: #294333;
+            font-size: 14px;
+            font-weight: 600;
+            text-decoration: underline;
         }
 
 
@@ -716,11 +752,23 @@ if ($notFound) {
         <!-- Provider Services -->
 
         <h2 class="public-services-title"
-            data-ar="الخدمات المتاحة">
+            data-ar="<?= $is_filtered ? 'الخدمة المختارة' : 'الخدمات المتاحة' ?>">
 
-            Available Services
+            <?= $is_filtered ? 'Selected Service' : 'Available Services' ?>
 
         </h2>
+
+        <?php if ($is_filtered && count($services) > 1): ?>
+
+            <a class="show-all-services"
+               href="professional-profile.php?id=<?= (int) $provider['id'] ?>"
+               data-ar="عرض جميع خدمات مقدم الخدمة &larr;">
+
+                View all services from this provider &rarr;
+
+            </a>
+
+        <?php endif; ?>
 
         <?php if (empty($services)): ?>
 
@@ -742,7 +790,7 @@ if ($notFound) {
 
         <?php else: ?>
 
-            <?php foreach ($services as $service): ?>
+            <?php foreach ($display_services as $service): ?>
 
                 <?php
 
@@ -758,7 +806,8 @@ if ($notFound) {
 
                 ?>
 
-                <div class="profile-layout">
+                <div class="profile-layout"
+                     id="service-<?= (int) $service['id'] ?>">
 
 
                     <!-- Service Image -->

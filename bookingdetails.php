@@ -1,4 +1,3 @@
-
 <?php
 require_once __DIR__ . '/config.php';
 
@@ -103,22 +102,37 @@ $dashboard = match ($role) {
 
 };
 
-// Booking status
+// Booking status (English, Arabic)
 $statuses = [
-        'pending' => 'Pending',
-        'accepted' => 'Accepted',
-        'rejected' => 'Rejected',
-        'completed' => 'Completed',
-        'cancelled' => 'Cancelled'
+        'pending' => ['Pending', 'قيد الانتظار'],
+        'accepted' => ['Accepted', 'مقبول'],
+        'rejected' => ['Rejected', 'مرفوض'],
+        'completed' => ['Completed', 'مكتمل'],
+        'cancelled' => ['Cancelled', 'ملغى']
 ];
 
 $status = $booking['status'];
 
-$statusLabel = $statuses[$status] ?? 'Unknown';
+$statusLabel = $statuses[$status][0] ?? 'Unknown';
+$statusLabelAr = $statuses[$status][1] ?? 'غير معروف';
 
 $statusClass = isset($statuses[$status])
         ? $status
         : 'unknown';
+
+// Service type names (English, Arabic)
+$typeNames = [
+        'photography' => ['Photography', 'التصوير'],
+        'music' => ['DJ & Music', 'دي جي وموسيقى'],
+        'decoration' => ['Decoration', 'الديكور'],
+        'catering' => ['Catering', 'الضيافة'],
+        'planning' => ['Event Planning', 'تنظيم الفعاليات']
+];
+
+$typeEn = $typeNames[$booking['service_type']][0]
+        ?? ucfirst($booking['service_type']);
+$typeAr = $typeNames[$booking['service_type']][1]
+        ?? $typeEn;
 
 // Default service images
 $defaultImages = [
@@ -140,8 +154,23 @@ $image = !empty($booking['service_image'])
         : ($defaultImages[$booking['service_type']]
                 ?? 'images/event-hero.png');
 
-?>
+// Who can edit / cancel this booking
+// - client: only while the booking is pending
+// - admin: can edit any booking
+// - provider: changes the status from the dashboard instead
+$canEdit = $role === 'admin'
+        || ($role === 'client' && $status === 'pending');
 
+$canCancel = $role === 'client' && $status === 'pending';
+
+// CSRF token used by cancelbooking.php
+if (empty($_SESSION['booking_csrf'])) {
+    $_SESSION['booking_csrf'] = bin2hex(random_bytes(32));
+}
+
+$hasDetails = trim($booking['details'] ?? '') !== '';
+
+?>
 <!DOCTYPE html>
 <html lang="en">
 
@@ -152,7 +181,7 @@ $image = !empty($booking['service_image'])
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0">
 
-    <title>Booking Details - The Event House</title>
+    <title data-ar="تفاصيل الحجز - بيت المناسبات">Booking Details - The Event House</title>
 
     <link rel="stylesheet" href="style.css?v=30">
 
@@ -195,7 +224,7 @@ $image = !empty($booking['service_image'])
         }
 
         .booking-record-heading h1 {
-            font-family: Georgia, serif;
+            font-family: var(--font-heading, Georgia, serif);
             font-weight: 400;
             font-size: 43px;
             color: #49392e;
@@ -298,7 +327,7 @@ $image = !empty($booking['service_image'])
         }
 
         .booking-record-panel h2 {
-            font-family: Georgia, serif;
+            font-family: var(--font-heading, Georgia, serif);
             font-weight: 400;
             color: #49392e;
             font-size: 25px;
@@ -474,14 +503,56 @@ $image = !empty($booking['service_image'])
             padding: 0 !important;
         }
 
-        .booking-record-footer a {
+        /* Action buttons: back, edit, cancel */
+
+        .booking-record-footer {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .booking-record-footer a,
+        .booking-record-footer button {
             display: inline-block;
             padding: 13px 25px;
-            background: #294739;
-            color: white;
             border-radius: 6px;
             text-decoration: none;
+            font: inherit;
             font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: background 0.2s ease, color 0.2s ease;
+        }
+
+        .booking-record-footer .btn-back {
+            background: #294739;
+            color: #ffffff;
+        }
+
+        .booking-record-footer .btn-edit {
+            background: #c7a35b;
+            color: #203728;
+        }
+
+        .booking-record-footer .btn-edit:hover {
+            background: #b6944e;
+        }
+
+        .booking-record-footer .btn-cancel {
+            background: transparent;
+            color: #a83232;
+            border-color: #a83232;
+        }
+
+        .booking-record-footer .btn-cancel:hover {
+            background: #a83232;
+            color: #ffffff;
+        }
+
+        .booking-record-footer form {
+            margin: 0;
         }
 
         @media (max-width: 700px) {
@@ -504,6 +575,12 @@ $image = !empty($booking['service_image'])
                 font-size: 34px;
             }
 
+            .booking-record-footer a,
+            .booking-record-footer button {
+                width: 100%;
+                text-align: center;
+            }
+
         }
 
     </style>
@@ -517,13 +594,15 @@ $image = !empty($booking['service_image'])
 <main class="booking-record-main">
 
     <a class="booking-back"
-       href="<?= e($dashboard) ?>">
+       href="<?= e($dashboard) ?>"
+       data-ar="العودة إلى لوحة التحكم &larr;">
 
         &larr; Back to Dashboard
 
     </a>
 
-    <p class="booking-record-kicker">
+    <p class="booking-record-kicker"
+       data-ar="بيت المناسبات / احتفالك">
 
         THE EVENT HOUSE / YOUR CELEBRATION
 
@@ -533,11 +612,11 @@ $image = !empty($booking['service_image'])
 
         <div>
 
-            <h1>Booking <em>Details</em></h1>
+            <h1 data-ar="تفاصيل <em>الحجز</em>">Booking <em>Details</em></h1>
 
             <p>
 
-                Booking reference:
+                <span data-ar="رقم الحجز:">Booking reference:</span>
                 #<?= str_pad(
                         (string) $booking['id'],
                         4,
@@ -549,11 +628,8 @@ $image = !empty($booking['service_image'])
 
         </div>
 
-        <span class="booking-record-status record-<?= e($statusClass) ?>">
-
-            <?= e($statusLabel) ?>
-
-        </span>
+        <span class="booking-record-status record-<?= e($statusClass) ?>"
+              data-ar="<?= e($statusLabelAr) ?>"><?= e($statusLabel) ?></span>
 
     </header>
 
@@ -566,11 +642,7 @@ $image = !empty($booking['service_image'])
 
         <div>
 
-            <p>
-
-                <?= e(ucfirst($booking['service_type'])) ?>
-
-            </p>
+            <p data-ar="<?= e($typeAr) ?>"><?= e($typeEn) ?></p>
 
             <h2>
 
@@ -580,7 +652,7 @@ $image = !empty($booking['service_image'])
 
             <p>
 
-                Provided by:
+                <span data-ar="مقدم الخدمة:">Provided by:</span>
                 <?= e($booking['provider_name']) ?>
 
             </p>
@@ -606,11 +678,11 @@ $image = !empty($booking['service_image'])
 
         <section class="booking-record-panel">
 
-            <h2>Client Information</h2>
+            <h2 data-ar="معلومات العميل">Client Information</h2>
 
             <dl>
 
-                <dt>Full Name</dt>
+                <dt data-ar="الاسم الكامل">Full Name</dt>
 
                 <dd>
 
@@ -618,7 +690,7 @@ $image = !empty($booking['service_image'])
 
                 </dd>
 
-                <dt>Email Address</dt>
+                <dt data-ar="البريد الإلكتروني">Email Address</dt>
 
                 <dd>
 
@@ -626,7 +698,7 @@ $image = !empty($booking['service_image'])
 
                 </dd>
 
-                <dt>Phone Number</dt>
+                <dt data-ar="رقم الهاتف">Phone Number</dt>
 
                 <dd>
 
@@ -642,11 +714,11 @@ $image = !empty($booking['service_image'])
 
         <section class="booking-record-panel">
 
-            <h2>Provider Information</h2>
+            <h2 data-ar="معلومات مقدم الخدمة">Provider Information</h2>
 
             <dl>
 
-                <dt>Professional Name</dt>
+                <dt data-ar="اسم المحترف">Professional Name</dt>
 
                 <dd>
 
@@ -654,7 +726,7 @@ $image = !empty($booking['service_image'])
 
                 </dd>
 
-                <dt>Email Address</dt>
+                <dt data-ar="البريد الإلكتروني">Email Address</dt>
 
                 <dd>
 
@@ -662,7 +734,7 @@ $image = !empty($booking['service_image'])
 
                 </dd>
 
-                <dt>Service</dt>
+                <dt data-ar="الخدمة">Service</dt>
 
                 <dd>
 
@@ -678,11 +750,11 @@ $image = !empty($booking['service_image'])
 
         <section class="booking-record-panel">
 
-            <h2>Event Information</h2>
+            <h2 data-ar="معلومات المناسبة">Event Information</h2>
 
             <dl>
 
-                <dt>Event Date</dt>
+                <dt data-ar="تاريخ المناسبة">Event Date</dt>
 
                 <dd>
 
@@ -693,7 +765,7 @@ $image = !empty($booking['service_image'])
 
                 </dd>
 
-                <dt>Event Location</dt>
+                <dt data-ar="موقع المناسبة">Event Location</dt>
 
                 <dd>
 
@@ -709,23 +781,20 @@ $image = !empty($booking['service_image'])
 
         <section class="booking-record-panel">
 
-            <h2>Booking Information</h2>
+            <h2 data-ar="معلومات الحجز">Booking Information</h2>
 
             <dl>
 
-                <dt>Booking Status</dt>
+                <dt data-ar="حالة الحجز">Booking Status</dt>
 
                 <dd>
 
-                    <span class="booking-record-status record-<?= e($statusClass) ?>">
-
-                        <?= e($statusLabel) ?>
-
-                    </span>
+                    <span class="booking-record-status record-<?= e($statusClass) ?>"
+                          data-ar="<?= e($statusLabelAr) ?>"><?= e($statusLabel) ?></span>
 
                 </dd>
 
-                <dt>Booking Price</dt>
+                <dt data-ar="سعر الحجز">Booking Price</dt>
 
                 <dd>
 
@@ -738,7 +807,7 @@ $image = !empty($booking['service_image'])
 
                 </dd>
 
-                <dt>Requested On</dt>
+                <dt data-ar="تاريخ الطلب">Requested On</dt>
 
                 <dd>
 
@@ -757,13 +826,18 @@ $image = !empty($booking['service_image'])
 
         <section class="booking-record-panel booking-record-full">
 
-            <h2>Event Details</h2>
+            <h2 data-ar="تفاصيل المناسبة">Event Details</h2>
 
-            <p class="booking-record-notes"><?= e(
-                        trim($booking['details'] ?? '') !== ''
-                                ? $booking['details']
-                                : 'No additional event details were provided.'
-                ) ?></p>
+            <?php if ($hasDetails): ?>
+
+                <p class="booking-record-notes"><?= e($booking['details']) ?></p>
+
+            <?php else: ?>
+
+                <p class="booking-record-notes"
+                   data-ar="لم تتم إضافة تفاصيل أخرى للمناسبة.">No additional event details were provided.</p>
+
+            <?php endif; ?>
 
         </section>
 
@@ -771,11 +845,53 @@ $image = !empty($booking['service_image'])
 
     <div class="booking-record-footer">
 
-        <a href="<?= e($dashboard) ?>">
+        <a class="btn-back"
+           href="<?= e($dashboard) ?>"
+           data-ar="العودة إلى لوحة التحكم &larr;">
 
             &larr; Back to Dashboard
 
         </a>
+
+        <?php if ($canEdit): ?>
+
+            <a class="btn-edit"
+               href="editbooking.php?id=<?= (int) $booking['id'] ?>"
+               data-ar="تعديل الحجز">
+
+                Edit Booking
+
+            </a>
+
+        <?php endif; ?>
+
+        <?php if ($canCancel): ?>
+
+            <form action="cancelbooking.php"
+                  method="post"
+                  onsubmit="return confirm(document.documentElement.lang === 'ar'
+                      ? 'هل أنت متأكد من إلغاء هذا الحجز؟'
+                      : 'Are you sure you want to cancel this booking?');">
+
+                <input type="hidden"
+                       name="csrf_token"
+                       value="<?= e($_SESSION['booking_csrf']) ?>">
+
+                <input type="hidden"
+                       name="booking_id"
+                       value="<?= (int) $booking['id'] ?>">
+
+                <button type="submit"
+                        class="btn-cancel"
+                        data-ar="إلغاء الحجز">
+
+                    Cancel Booking
+
+                </button>
+
+            </form>
+
+        <?php endif; ?>
 
     </div>
 

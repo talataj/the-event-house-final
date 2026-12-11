@@ -1,4 +1,3 @@
-
 <?php
 require_once __DIR__ . '/config.php';
 
@@ -24,7 +23,7 @@ if (!$service_id || $service_id < 1) {
     exit;
 }
 
-// Get service information
+// Get service information (only if it belongs to this provider)
 $stmt = db()->prepare(
         "SELECT * FROM services
      WHERE id = ? AND provider_id = ?"
@@ -49,45 +48,76 @@ if (empty($_SESSION['service_csrf'])) {
 // Process form
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    $service_name = trim($_POST['service_name'] ?? '');
-    $service_type = $_POST['service_type'] ?? '';
-    $description = trim($_POST['description'] ?? '');
-    $price = trim($_POST['price'] ?? '');
-
     $service_image = $service['service_image'];
 
     $new_image = null;
 
-    // Validate form
-    if (!hash_equals(
-            $_SESSION['service_csrf'],
-            $_POST['csrf_token'] ?? ''
-    )) {
-
-        $error = 'Invalid request. Please try again.';
-
-    } elseif (
-            $service_name === '' ||
-            $description === '' ||
-            $price === ''
+    // The upload was bigger than the server limit (post_max_size):
+    // PHP then sends an empty $_POST.
+    if (
+            empty($_POST) &&
+            (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0
     ) {
 
-        $error = 'Please complete all required fields.';
+        $error = 'The upload is too large for the server. '
+                . 'Please choose a smaller image.';
 
-    } elseif (mb_strlen($service_name) > 150) {
+        $service_name = $service['service_name'];
+        $service_type = $service['service_type'];
+        $description = $service['description'];
+        $price = $service['price'];
 
-        $error = 'Service name is too long.';
+    } else {
 
-    } elseif (!isset($service_types[$service_type])) {
+        $service_name = is_string($_POST['service_name'] ?? null)
+                ? trim($_POST['service_name']) : '';
 
-        $error = 'Please select a valid service type.';
+        $service_type = is_string($_POST['service_type'] ?? null)
+                ? $_POST['service_type'] : '';
 
-    } elseif (
-            !preg_match('/^\d{1,8}(\.\d{1,2})?$/D', $price)
-    ) {
+        $description = is_string($_POST['description'] ?? null)
+                ? trim($_POST['description']) : '';
 
-        $error = 'Please enter a valid price.';
+        $price = is_string($_POST['price'] ?? null)
+                ? trim($_POST['price']) : '';
 
+        $token = $_POST['csrf_token'] ?? '';
+
+        // Validate form
+        if (
+                !is_string($token) ||
+                !hash_equals($_SESSION['service_csrf'], $token)
+        ) {
+
+            $error = 'Invalid request. Please refresh the page and try again.';
+
+        } elseif (
+                $service_name === '' ||
+                $description === '' ||
+                $price === ''
+        ) {
+
+            $error = 'Please complete all required fields.';
+
+        } elseif (mb_strlen($service_name) > 150) {
+
+            $error = 'Service name is too long.';
+
+        } elseif (mb_strlen($description) > 2000) {
+
+            $error = 'Description is too long (maximum 2000 characters).';
+
+        } elseif (!isset($service_types[$service_type])) {
+
+            $error = 'Please select a valid service type.';
+
+        } elseif (
+                !preg_match('/^\d{1,8}(\.\d{1,2})?$/D', $price)
+        ) {
+
+            $error = 'Please enter a valid price.';
+
+        }
     }
 
     // Upload a new image if selected
@@ -99,9 +129,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $file = $_FILES['service_image'];
 
-        if ($file['error'] !== UPLOAD_ERR_OK) {
+        if (
+                $file['error'] === UPLOAD_ERR_INI_SIZE ||
+                $file['error'] === UPLOAD_ERR_FORM_SIZE
+        ) {
 
-            $error = 'Image upload failed.';
+            $error = 'The image is too large. Please choose a smaller one.';
+
+        } elseif ($file['error'] !== UPLOAD_ERR_OK) {
+
+            $error = 'Image upload failed. Please try again.';
 
         } elseif ($file['size'] > 5 * 1024 * 1024) {
 
@@ -115,6 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'image/webp' => 'webp'
             ];
 
+            // Check the real file type (not the file name)
             $finfo = new finfo(FILEINFO_MIME_TYPE);
 
             $mime = $finfo->file($file['tmp_name']);
@@ -140,6 +178,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 } else {
 
+                    // Random file name, extension from the real type
                     $filename = bin2hex(random_bytes(16))
                             . '.' . $allowed_images[$mime];
 
@@ -189,6 +228,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $provider_id
             ]);
 
+            // Delete the old uploaded image (only files we uploaded)
+            $old_image = (string) $service['service_image'];
+
+            if (
+                    $new_image !== null &&
+                    $old_image !== '' &&
+                    $old_image !== $new_image &&
+                    preg_match(
+                            '#^uploads/services/[a-f0-9]{32}\.(jpg|png|webp)$#',
+                            $old_image
+                    )
+            ) {
+
+                $old_path = __DIR__ . '/' . $old_image;
+
+                if (is_file($old_path)) {
+                    @unlink($old_path);
+                }
+            }
+
             header(
                     'Location: providerdashboard.php?service=updated#services'
             );
@@ -197,12 +256,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         } catch (PDOException $ex) {
 
+            // Remove the new image if the database update failed
             if ($new_image !== null) {
 
                 $path = __DIR__ . '/' . $new_image;
 
                 if (is_file($path)) {
-                    unlink($path);
+                    @unlink($path);
                 }
             }
 
@@ -220,7 +280,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $service['price'] = $price;
 }
 ?>
-
 <!DOCTYPE html>
 <html lang="en">
 
@@ -342,6 +401,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <textarea id="service-description"
                           name="description"
                           rows="4"
+                          maxlength="2000"
                           required><?= e($service['description']) ?></textarea>
 
             </div>

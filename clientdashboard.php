@@ -7,8 +7,7 @@ date_default_timezone_set('Asia/Hebron');
 
 header('Cache-Control: no-store');
 
-// CSRF protection
-
+// CSRF protection (same key used by cancelbooking.php)
 if (empty($_SESSION['booking_csrf'])) {
     $_SESSION['booking_csrf'] =
             bin2hex(random_bytes(32));
@@ -18,7 +17,6 @@ $client_id = (int) $_SESSION['user_id'];
 
 
 // Get client information
-
 $stmt = db()->prepare(
         "SELECT id, name, email, role
      FROM users
@@ -39,7 +37,6 @@ if (!$client) {
 
 
 // Get client bookings and review status
-
 $stmt = db()->prepare(
         "SELECT
         b.id,
@@ -84,7 +81,6 @@ $bookings = $stmt->fetchAll();
 
 
 // Get client reviews
-
 $stmt = db()->prepare(
         "SELECT
         r.id,
@@ -122,28 +118,55 @@ $stmt->execute([$client_id]);
 $reviews = $stmt->fetchAll();
 
 
+// Contact messages and admin replies (matched by account email)
+$messages_count = 0;
+$replies_count = 0;
+
+try {
+
+    $stmt = db()->prepare(
+            "SELECT COUNT(*)
+         FROM contact_messages
+         WHERE LOWER(email) = LOWER(?)"
+    );
+
+    $stmt->execute([$client['email']]);
+
+    $messages_count = (int) $stmt->fetchColumn();
+
+    $stmt = db()->prepare(
+            "SELECT COUNT(*)
+         FROM contact_replies r
+         INNER JOIN contact_messages m
+            ON m.id = r.message_id
+         WHERE LOWER(m.email) = LOWER(?)"
+    );
+
+    $stmt->execute([$client['email']]);
+
+    $replies_count = (int) $stmt->fetchColumn();
+
+} catch (PDOException $ex) {
+
+    error_log($ex->getMessage());
+
+}
+
+
 // Dashboard statistics
-
 $pending_count = 0;
-
 $accepted_count = 0;
-
 $completed_count = 0;
-
 $reviewable_count = 0;
 
 foreach ($bookings as $booking) {
 
     if ($booking['status'] === 'pending') {
-
         $pending_count++;
-
     }
 
     if ($booking['status'] === 'accepted') {
-
         $accepted_count++;
-
     }
 
     if ($booking['status'] === 'completed') {
@@ -151,39 +174,27 @@ foreach ($bookings as $booking) {
         $completed_count++;
 
         if (empty($booking['review_id'])) {
-
             $reviewable_count++;
-
         }
     }
 }
 
 
 // Booking status labels
-
 $booking_statuses = [
-
         'pending' => 'Pending',
-
         'accepted' => 'Accepted',
-
         'rejected' => 'Rejected',
-
         'completed' => 'Completed',
-
         'cancelled' => 'Cancelled'
-
 ];
 
 
-// Booking messages
-
+// Booking messages (shown after cancel / edit)
 $booking_messages = [
-
         'cancelled' => 'Booking cancelled successfully!',
-
+        'updated' => 'Booking updated successfully!',
         'error' => 'Unable to cancel this booking.'
-
 ];
 
 $booking_status = $_GET['booking'] ?? '';
@@ -208,371 +219,294 @@ $booking_status = $_GET['booking'] ?? '';
     <style>
 
         .dashboard-stats {
-
             display: grid;
-
             grid-template-columns: repeat(5, 1fr);
-
             gap: 15px;
-
             margin: 25px 0;
-
         }
 
         .dashboard-stat {
-
             background: #fffdf8;
-
             border: 1px solid #ded6c8;
-
             border-radius: 12px;
-
             padding: 20px;
-
         }
 
         .dashboard-stat span {
-
             color: #897567;
-
             font-size: 14px;
-
         }
 
         .dashboard-stat strong {
-
             display: block;
-
             color: #493427;
-
             font-size: 30px;
-
             margin-top: 8px;
-
         }
 
         .dashboard-message {
-
             background: #e4efe4;
-
             color: #28563b;
-
             padding: 14px;
-
             border-radius: 8px;
-
             margin: 15px 0;
-
         }
 
         .dashboard-error {
-
             background: #fce8e8;
-
             color: #a83232;
-
             padding: 14px;
-
             border-radius: 8px;
-
             margin: 15px 0;
-
         }
 
         .client-page .booking-status {
-
             display: inline-block;
-
             padding: 7px 12px;
-
             border-radius: 20px;
-
             font-size: 12px;
-
             white-space: nowrap;
-
         }
 
         .client-page .booking-status.status-pending {
-
             background: #f3e5c6;
-
             color: #987332;
-
         }
 
         .client-page .booking-status.status-accepted {
-
             background: #e1eee3;
-
             color: #28563b;
-
         }
 
         .client-page .booking-status.status-rejected {
-
             background: #f8e7e5;
-
             color: #a83232;
-
         }
 
         .client-page .booking-status.status-completed {
-
             background: #e3ebf5;
-
             color: #345879;
-
         }
 
         .client-page .booking-status.status-cancelled {
-
             background: #ece9e5;
-
             color: #746d66;
+        }
 
+        /* Table: always scrollable so the Actions column is reachable */
+
+        .client-page .provider-table-scroll {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .client-page .provider-table-scroll table {
+            min-width: 920px;
+        }
+
+        .client-page .provider-table-scroll td {
+            vertical-align: top;
+        }
+
+        /* Action buttons: stacked, one under the other */
+
+        .booking-actions {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 8px;
+            min-width: 150px;
+        }
+
+        .booking-actions form {
+            margin: 0;
+        }
+
+        .booking-actions p {
+            margin: 0;
+        }
+
+        .edit-booking-button {
+            display: inline-block;
+            background: #c7a35b;
+            color: #203728;
+            padding: 8px 14px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .edit-booking-button:hover {
+            background: #b6944e;
+            color: #203728;
         }
 
         .cancel-booking-button {
-
             background: #f8e7e5;
-
             color: #a83232;
-
             border: 1px solid #dfb8b3;
-
-            padding: 8px 12px;
-
+            padding: 8px 14px;
             border-radius: 6px;
-
             cursor: pointer;
+            font: inherit;
+            font-size: 13px;
+            white-space: nowrap;
+        }
 
-            margin-top: 10px;
-
+        .cancel-booking-button:hover {
+            background: #a83232;
+            color: #ffffff;
         }
 
         .client-info {
-
             background: #f5efe5;
-
             padding: 20px;
-
             border-radius: 10px;
-
             margin: 20px 0;
-
         }
 
         .client-info p {
-
             margin: 8px 0;
-
         }
 
         .booking-details {
-
             margin: 8px 0;
-
         }
 
         .booking-details summary {
-
             cursor: pointer;
-
         }
 
         .booking-details p {
-
             margin: 8px 0;
-
             overflow-wrap: anywhere;
-
         }
 
         .write-review-button {
-
             display: inline-block;
-
             background: #294333;
-
             color: #ffffff;
-
             padding: 9px 14px;
-
             border-radius: 7px;
-
             text-decoration: none;
-
             font-size: 12px;
-
             white-space: nowrap;
-
-            margin-top: 10px;
-
         }
 
         .write-review-button:hover {
-
             background: #3d6650;
-
             color: #ffffff;
-
         }
 
         .reviewed-label {
-
             display: inline-block;
-
             background: #e1eee3;
-
             color: #28563b;
-
             padding: 7px 12px;
-
             border-radius: 20px;
-
             font-size: 12px;
-
-            margin-top: 10px;
-
         }
 
         .client-review-card {
-
             background: #fffdf8;
-
             border: 1px solid #ded6c8;
-
             border-radius: 14px;
-
             padding: 25px;
-
             margin-top: 20px;
-
         }
 
         .client-review-header {
-
             display: flex;
-
             justify-content: space-between;
-
             align-items: flex-start;
-
             flex-wrap: wrap;
-
             gap: 20px;
-
         }
 
         .client-review-card h3 {
-
             color: #493427;
-
             margin: 0 0 8px;
-
         }
 
         .client-review-provider {
-
             color: #897567;
-
             font-size: 14px;
-
         }
 
         .client-review-stars {
-
             color: #c7a35b;
-
             font-size: 24px;
-
             letter-spacing: 3px;
-
             white-space: nowrap;
-
         }
 
         .client-review-stars .empty-star {
-
             color: #d9d2c7;
-
         }
 
         .client-review-rating {
-
             color: #967135;
-
             font-size: 14px;
-
             font-weight: bold;
-
         }
 
         .client-review-comment {
-
             color: #626862;
-
             line-height: 1.8;
-
             margin: 18px 0;
-
             white-space: pre-wrap;
-
             overflow-wrap: anywhere;
-
         }
 
         .client-review-date {
-
             font-size: 12px;
-
             color: #897567;
-
         }
 
         .review-reminder {
-
             background: #f5efe5;
-
             border: 1px solid #ded6c8;
-
             border-radius: 10px;
-
             padding: 18px;
-
             margin: 20px 0;
+        }
 
+        .client-messages-box {
+            background: #f5efe5;
+            border: 1px solid #ded6c8;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+
+        .client-messages-box p {
+            margin: 8px 0;
+        }
+
+        .client-messages-box .write-review-button {
+            margin-top: 10px;
+            font-size: 14px;
+            padding: 11px 18px;
         }
 
         @media (max-width: 1100px) {
-
             .dashboard-stats {
-
                 grid-template-columns: repeat(3, 1fr);
-
             }
-
         }
 
         @media (max-width: 800px) {
-
             .dashboard-stats {
-
                 grid-template-columns: repeat(2, 1fr);
-
             }
-
         }
 
         @media (max-width: 500px) {
-
             .dashboard-stats {
-
                 grid-template-columns: 1fr;
-
             }
-
         }
 
     </style>
@@ -600,43 +534,33 @@ $booking_status = $_GET['booking'] ?? '';
              aria-label="Client dashboard">
 
             <a href="#bookings">
-
                 My Bookings
-
                 <span aria-hidden="true">01</span>
-
             </a>
 
             <a href="#reviews">
-
                 My Reviews
-
                 <span aria-hidden="true">02</span>
-
             </a>
 
             <a href="services.php">
-
                 Browse Services
-
                 <span aria-hidden="true">03</span>
-
             </a>
 
             <a href="professionals.php">
-
                 Browse Professionals
-
                 <span aria-hidden="true">04</span>
+            </a>
 
+            <a href="my_messages.php">
+                My Messages
+                <span aria-hidden="true">05</span>
             </a>
 
             <a href="#profile">
-
                 My Profile
-
-                <span aria-hidden="true">05</span>
-
+                <span aria-hidden="true">06</span>
             </a>
 
         </nav>
@@ -660,24 +584,18 @@ $booking_status = $_GET['booking'] ?? '';
             <div>
 
                 <p class="provider-kicker">
-
                     YOUR NEXT CELEBRATION STARTS HERE
-
                 </p>
 
                 <h1>Client Dashboard</h1>
 
                 <p>
-
                     Welcome, <?= e($client['name']) ?>!
-
                 </p>
 
                 <p>
-
                     View your bookings, explore services
                     and read your reviews.
-
                 </p>
 
             </div>
@@ -697,43 +615,28 @@ $booking_status = $_GET['booking'] ?? '';
         <div class="dashboard-stats">
 
             <div class="dashboard-stat">
-
                 <span>Total Bookings</span>
-
                 <strong><?= count($bookings) ?></strong>
-
             </div>
 
             <div class="dashboard-stat">
-
                 <span>Pending</span>
-
                 <strong><?= $pending_count ?></strong>
-
             </div>
 
             <div class="dashboard-stat">
-
                 <span>Accepted</span>
-
                 <strong><?= $accepted_count ?></strong>
-
             </div>
 
             <div class="dashboard-stat">
-
                 <span>Completed</span>
-
                 <strong><?= $completed_count ?></strong>
-
             </div>
 
             <div class="dashboard-stat">
-
                 <span>My Reviews</span>
-
                 <strong><?= count($reviews) ?></strong>
-
             </div>
 
         </div>
@@ -746,16 +649,12 @@ $booking_status = $_GET['booking'] ?? '';
             <div class="review-reminder">
 
                 <strong>
-
                     Share your experience!
-
                 </strong>
 
                 <p>
-
                     You have <?= $reviewable_count ?>
                     completed booking(s) waiting for a review.
-
                 </p>
 
                 <a class="write-review-button"
@@ -777,15 +676,11 @@ $booking_status = $_GET['booking'] ?? '';
                  aria-labelledby="bookings-title">
 
             <h2 id="bookings-title">
-
                 My Bookings
-
             </h2>
 
             <p>
-
                 Track and manage your booking requests.
-
             </p>
 
 
@@ -815,21 +710,13 @@ $booking_status = $_GET['booking'] ?? '';
                     <thead>
 
                     <tr>
-
                         <th>Professional</th>
-
                         <th>Service</th>
-
                         <th>Event Date</th>
-
                         <th>Location</th>
-
                         <th>Price (ILS)</th>
-
                         <th>Status</th>
-
                         <th>Actions</th>
-
                     </tr>
 
                     </thead>
@@ -878,38 +765,30 @@ $booking_status = $_GET['booking'] ?? '';
                                 <!-- Service -->
 
                                 <td>
-
                                     <?= e($booking['service_name']) ?>
-
                                 </td>
 
 
                                 <!-- Event Date -->
 
                                 <td>
-
                                     <?= e($booking['event_date']) ?>
-
                                 </td>
 
 
                                 <!-- Location -->
 
                                 <td>
-
                                     <?= e($booking['location']) ?>
-
                                 </td>
 
 
                                 <!-- Price -->
 
                                 <td>
-
                                     <?= number_format(
                                             (float) $booking['price'], 2
                                     ) ?>
-
                                 </td>
 
 
@@ -933,74 +812,78 @@ $booking_status = $_GET['booking'] ?? '';
 
                                 <td>
 
-                                    <a class="provider-text-link"
-                                       href="bookingdetails.php?id=<?= (int) $booking['id'] ?>">
-                                        View Details &rarr;
-                                    </a>
+                                    <div class="booking-actions">
+
+                                        <a class="provider-text-link"
+                                           href="bookingdetails.php?id=<?= (int) $booking['id'] ?>">
+                                            View Details &rarr;
+                                        </a>
 
 
-                                    <!-- Cancel Booking -->
+                                        <?php if ($booking['status'] === 'pending'): ?>
 
-                                    <?php if ($booking['status'] === 'pending'): ?>
+                                            <!-- Edit Booking (date, location, details) -->
 
-                                        <form
-                                                action="cancelbooking.php"
-                                                method="post"
-                                                onsubmit="return confirm('Are you sure you want to cancel this booking?');">
+                                            <a class="edit-booking-button"
+                                               href="editbooking.php?id=<?= (int) $booking['id'] ?>">
 
-                                            <input
-                                                    type="hidden"
-                                                    name="booking_id"
-                                                    value="<?= (int) $booking['id'] ?>">
-
-                                            <input
-                                                    type="hidden"
-                                                    name="csrf_token"
-                                                    value="<?= e($_SESSION['booking_csrf']) ?>">
-
-                                            <button
-                                                    type="submit"
-                                                    class="cancel-booking-button">
-
-                                                Cancel Booking
-
-                                            </button>
-
-                                        </form>
-
-
-                                        <!-- Completed Booking -->
-
-                                    <?php elseif ($booking['status'] === 'completed'): ?>
-
-
-                                        <?php if (empty($booking['review_id'])): ?>
-
-                                            <a class="write-review-button"
-                                               href="addreview.php?booking_id=<?= (int) $booking['id'] ?>">
-
-                                                Write a Review
+                                                Edit Booking
 
                                             </a>
 
 
-                                        <?php else: ?>
+                                            <!-- Cancel Booking -->
 
-                                            <span class="reviewed-label">
+                                            <form action="cancelbooking.php"
+                                                  method="post"
+                                                  onsubmit="return confirm('Are you sure you want to cancel this booking?');">
 
-                                                &#10003; Reviewed
+                                                <input type="hidden"
+                                                       name="booking_id"
+                                                       value="<?= (int) $booking['id'] ?>">
 
-                                            </span>
+                                                <input type="hidden"
+                                                       name="csrf_token"
+                                                       value="<?= e($_SESSION['booking_csrf']) ?>">
 
-                                            <p class="client-review-rating">
+                                                <button type="submit"
+                                                        class="cancel-booking-button">
 
-                                                <?= (int) $booking['review_rating'] ?>/5
+                                                    Cancel Booking
 
-                                            </p>
+                                                </button>
+
+                                            </form>
+
+
+                                        <?php elseif ($booking['status'] === 'completed'): ?>
+
+                                            <!-- Completed Booking -->
+
+                                            <?php if (empty($booking['review_id'])): ?>
+
+                                                <a class="write-review-button"
+                                                   href="addreview.php?booking_id=<?= (int) $booking['id'] ?>">
+
+                                                    Write a Review
+
+                                                </a>
+
+                                            <?php else: ?>
+
+                                                <span class="reviewed-label">
+                                                    &#10003; Reviewed
+                                                </span>
+
+                                                <p class="client-review-rating">
+                                                    <?= (int) $booking['review_rating'] ?>/5
+                                                </p>
+
+                                            <?php endif; ?>
 
                                         <?php endif; ?>
 
-                                    <?php endif; ?>
+                                    </div>
 
                                 </td>
 
@@ -1026,24 +909,18 @@ $booking_status = $_GET['booking'] ?? '';
                  aria-labelledby="reviews-title">
 
             <h2 id="reviews-title">
-
                 My Reviews
-
             </h2>
 
             <p>
-
                 You have written <?= count($reviews) ?> review(s).
-
             </p>
 
 
             <?php if (empty($reviews)): ?>
 
                 <p>
-
                     You have not written any reviews yet.
-
                 </p>
 
                 <?php if ($reviewable_count > 0): ?>
@@ -1070,9 +947,7 @@ $booking_status = $_GET['booking'] ?? '';
                             <div>
 
                                 <h3>
-
                                     <?= e($review['service_name']) ?>
-
                                 </h3>
 
                                 <p class="client-review-provider">
@@ -1080,9 +955,7 @@ $booking_status = $_GET['booking'] ?? '';
                                     Provided by:
 
                                     <a href="professional-profile.php?id=<?= (int) $review['provider_id'] ?>">
-
                                         <?= e($review['provider_name']) ?>
-
                                     </a>
 
                                 </p>
@@ -1114,9 +987,7 @@ $booking_status = $_GET['booking'] ?? '';
                                 </div>
 
                                 <p class="client-review-rating">
-
                                     <?= (int) $review['rating'] ?> / 5
-
                                 </p>
 
                             </div>
@@ -1162,6 +1033,52 @@ $booking_status = $_GET['booking'] ?? '';
         </section>
 
 
+        <!-- My Messages -->
+
+        <section class="provider-panel"
+                 id="messages"
+                 aria-labelledby="messages-title">
+
+            <h2 id="messages-title">
+                My Messages
+            </h2>
+
+            <p>
+                Messages you sent to The Event House team
+                and their replies.
+            </p>
+
+            <div class="client-messages-box">
+
+                <p>
+                    <strong>Messages sent:</strong>
+                    <?= $messages_count ?>
+                </p>
+
+                <p>
+                    <strong>Replies received:</strong>
+                    <?= $replies_count ?>
+                </p>
+
+                <a class="write-review-button"
+                   href="my_messages.php">
+
+                    Open My Messages &rarr;
+
+                </a>
+
+                <a class="write-review-button"
+                   href="contact.php">
+
+                    Send a New Message
+
+                </a>
+
+            </div>
+
+        </section>
+
+
         <!-- My Profile -->
 
         <section class="provider-panel"
@@ -1169,35 +1086,24 @@ $booking_status = $_GET['booking'] ?? '';
                  aria-labelledby="profile-title">
 
             <h2 id="profile-title">
-
                 My Profile
-
             </h2>
 
             <div class="client-info">
 
                 <p>
-
                     <strong>Name:</strong>
-
                     <?= e($client['name']) ?>
-
                 </p>
 
                 <p>
-
                     <strong>Email:</strong>
-
                     <?= e($client['email']) ?>
-
                 </p>
 
                 <p>
-
                     <strong>Account Type:</strong>
-
                     Client
-
                 </p>
 
             </div>

@@ -1,4 +1,3 @@
-
 <?php
 require_once __DIR__ . '/config.php';
 
@@ -8,191 +7,157 @@ date_default_timezone_set('Asia/Hebron');
 
 header('Cache-Control: no-store');
 
-// CSRF protection
-
-if (empty($_SESSION['booking_csrf'])) {
-    $_SESSION['booking_csrf'] =
-            bin2hex(random_bytes(32));
-}
-
 $client_id = (int) $_SESSION['user_id'];
 
-
-// Get client information
-
-$stmt = db()->prepare(
-        "SELECT id, name, email, role
-     FROM users
-     WHERE id = ?
-     AND role = 'client'"
-);
-
-$stmt->execute([$client_id]);
-
-$client = $stmt->fetch();
-
-if (!$client) {
-
-    header('Location: logout.php');
-    exit;
-
+// CSRF protection
+if (empty($_SESSION['review_csrf'])) {
+    $_SESSION['review_csrf'] = bin2hex(random_bytes(32));
 }
 
+$error = '';
+$rating = 0;
+$comment = '';
 
-// Get client bookings and review status
-
-$stmt = db()->prepare(
-        "SELECT
-        b.id,
-        b.service_id,
-        b.phone,
-        b.event_date,
-        b.location,
-        b.details,
-        b.price,
-        b.status,
-        b.created_at,
-
-        s.service_name,
-        s.service_type,
-        s.service_image,
-        s.provider_id,
-
-        u.name AS provider_name,
-
-        r.id AS review_id,
-        r.rating AS review_rating
-
-     FROM bookings b
-
-     INNER JOIN services s
-        ON b.service_id = s.id
-
-     INNER JOIN users u
-        ON s.provider_id = u.id
-
-     LEFT JOIN reviews r
-        ON b.id = r.booking_id
-
-     WHERE b.client_id = ?
-
-     ORDER BY b.created_at DESC, b.id DESC"
+// Booking id: from the link (GET) or from the form (POST)
+$booking_id = filter_var(
+        $_SERVER['REQUEST_METHOD'] === 'POST'
+                ? ($_POST['booking_id'] ?? null)
+                : ($_GET['booking_id'] ?? null),
+        FILTER_VALIDATE_INT
 );
 
-$stmt->execute([$client_id]);
+$booking = null;
 
-$bookings = $stmt->fetchAll();
+// Load the booking only if it can be reviewed:
+// it belongs to this client, it is completed, and has no review yet.
+if ($booking_id && $booking_id > 0) {
 
+    $stmt = db()->prepare(
+            "SELECT
+            b.id,
+            b.event_date,
+            s.service_name,
+            s.service_image,
+            s.service_type,
+            u.name AS provider_name,
+            r.id AS review_id
+         FROM bookings b
+         INNER JOIN services s ON s.id = b.service_id
+         INNER JOIN users u ON u.id = s.provider_id
+         LEFT JOIN reviews r ON r.booking_id = b.id
+         WHERE b.id = ?
+         AND b.client_id = ?
+         AND b.status = 'completed'"
+    );
 
-// Get client reviews
+    $stmt->execute([$booking_id, $client_id]);
 
-$stmt = db()->prepare(
-        "SELECT
-        r.id,
-        r.booking_id,
-        r.rating,
-        r.comment,
-        r.created_at,
+    $booking = $stmt->fetch();
+}
 
-        b.event_date,
+$already_reviewed = $booking && !empty($booking['review_id']);
 
-        s.service_name,
-        s.provider_id,
-        s.service_image,
+// Process the review
+if (
+        $_SERVER['REQUEST_METHOD'] === 'POST' &&
+        $booking &&
+        !$already_reviewed
+) {
 
-        u.name AS provider_name
+    $token = $_POST['csrf_token'] ?? '';
 
-     FROM reviews r
+    $rating = filter_var(
+            $_POST['rating'] ?? null,
+            FILTER_VALIDATE_INT
+    );
 
-     INNER JOIN bookings b
-        ON r.booking_id = b.id
+    $comment = trim(
+            is_string($_POST['comment'] ?? null) ? $_POST['comment'] : ''
+    );
 
-     INNER JOIN services s
-        ON b.service_id = s.id
+    if (
+            !is_string($token) ||
+            !hash_equals($_SESSION['review_csrf'], $token)
+    ) {
 
-     INNER JOIN users u
-        ON s.provider_id = u.id
+        $error = 'Invalid request. Please refresh the page and try again.';
 
-     WHERE b.client_id = ?
+    } elseif (!$rating || $rating < 1 || $rating > 5) {
 
-     ORDER BY r.created_at DESC, r.id DESC"
-);
+        $error = 'Please choose a rating from 1 to 5 stars.';
 
-$stmt->execute([$client_id]);
+    } elseif (mb_strlen($comment) < 5) {
 
-$reviews = $stmt->fetchAll();
+        $error = 'Please write a short comment (at least 5 characters).';
 
+    } elseif (mb_strlen($comment) > 2000) {
 
-// Dashboard statistics
+        $error = 'Your comment is too long (maximum 2000 characters).';
 
-$pending_count = 0;
+    } else {
 
-$accepted_count = 0;
+        try {
 
-$completed_count = 0;
+            $stmt = db()->prepare(
+                    "INSERT INTO reviews (booking_id, rating, comment)
+                 VALUES (?, ?, ?)"
+            );
 
-$reviewable_count = 0;
+            $stmt->execute([
+                    (int) $booking['id'],
+                    $rating,
+                    $comment
+            ]);
 
-foreach ($bookings as $booking) {
+            $_SESSION['review_csrf'] = bin2hex(random_bytes(32));
 
-    if ($booking['status'] === 'pending') {
+            header('Location: clientdashboard.php?booking=reviewed#reviews');
+            exit;
 
-        $pending_count++;
+        } catch (PDOException $ex) {
 
-    }
+            // 23000 = duplicate: this booking already has a review
+            if ($ex->getCode() === '23000') {
 
-    if ($booking['status'] === 'accepted') {
+                $already_reviewed = true;
 
-        $accepted_count++;
+            } else {
 
-    }
+                error_log($ex->getMessage());
 
-    if ($booking['status'] === 'completed') {
-
-        $completed_count++;
-
-        if (empty($booking['review_id'])) {
-
-            $reviewable_count++;
-
+                $error = 'Unable to save your review. Please try again.';
+            }
         }
     }
 }
 
+// No booking selected: list the bookings waiting for a review
+$waiting = [];
 
-// Booking status labels
+if (!$booking_id) {
 
-$booking_statuses = [
+    $stmt = db()->prepare(
+            "SELECT
+            b.id,
+            b.event_date,
+            s.service_name,
+            u.name AS provider_name
+         FROM bookings b
+         INNER JOIN services s ON s.id = b.service_id
+         INNER JOIN users u ON u.id = s.provider_id
+         LEFT JOIN reviews r ON r.booking_id = b.id
+         WHERE b.client_id = ?
+         AND b.status = 'completed'
+         AND r.id IS NULL
+         ORDER BY b.event_date DESC, b.id DESC"
+    );
 
-        'pending' => 'Pending',
+    $stmt->execute([$client_id]);
 
-        'accepted' => 'Accepted',
-
-        'rejected' => 'Rejected',
-
-        'completed' => 'Completed',
-
-        'cancelled' => 'Cancelled'
-
-];
-
-
-// Booking messages
-
-$booking_messages = [
-
-        'cancelled' => 'Booking cancelled successfully!',
-
-        'error' => 'Unable to cancel this booking.'
-
-];
-
-$booking_status = $_GET['booking'] ?? '';
-
+    $waiting = $stmt->fetchAll();
+}
 ?>
-
 <!DOCTYPE html>
-
 <html lang="en">
 
 <head>
@@ -202,1053 +167,538 @@ $booking_status = $_GET['booking'] ?? '';
     <meta name="viewport"
           content="width=device-width, initial-scale=1.0">
 
-    <title>Client Dashboard - The Event House</title>
+    <title data-ar="كتابة تقييم - بيت المناسبات">
+        Write a Review - The Event House
+    </title>
 
-    <link rel="stylesheet" href="style.css?v=12">
+    <link rel="stylesheet" href="style.css">
 
     <style>
 
-        .dashboard-stats {
-
-            display: grid;
-
-            grid-template-columns: repeat(5, 1fr);
-
-            gap: 15px;
-
-            margin: 25px 0;
-
+        .review-page {
+            max-width: 760px;
+            margin: 55px auto;
+            padding: 0 25px 60px;
+            box-sizing: border-box;
         }
 
-        .dashboard-stat {
-
+        .review-card {
             background: #fffdf8;
-
             border: 1px solid #ded6c8;
-
-            border-radius: 12px;
-
-            padding: 20px;
-
+            border-radius: 16px;
+            padding: 30px;
+            margin-top: 25px;
         }
 
-        .dashboard-stat span {
-
-            color: #897567;
-
-            font-size: 14px;
-
-        }
-
-        .dashboard-stat strong {
-
-            display: block;
-
-            color: #493427;
-
-            font-size: 30px;
-
-            margin-top: 8px;
-
-        }
-
-        .dashboard-message {
-
-            background: #e4efe4;
-
-            color: #28563b;
-
-            padding: 14px;
-
-            border-radius: 8px;
-
-            margin: 15px 0;
-
-        }
-
-        .dashboard-error {
-
-            background: #fce8e8;
-
-            color: #a83232;
-
-            padding: 14px;
-
-            border-radius: 8px;
-
-            margin: 15px 0;
-
-        }
-
-        .client-page .booking-status {
-
-            display: inline-block;
-
-            padding: 7px 12px;
-
-            border-radius: 20px;
-
-            font-size: 12px;
-
-            white-space: nowrap;
-
-        }
-
-        .client-page .booking-status.status-pending {
-
-            background: #f3e5c6;
-
-            color: #987332;
-
-        }
-
-        .client-page .booking-status.status-accepted {
-
-            background: #e1eee3;
-
-            color: #28563b;
-
-        }
-
-        .client-page .booking-status.status-rejected {
-
-            background: #f8e7e5;
-
-            color: #a83232;
-
-        }
-
-        .client-page .booking-status.status-completed {
-
-            background: #e3ebf5;
-
-            color: #345879;
-
-        }
-
-        .client-page .booking-status.status-cancelled {
-
-            background: #ece9e5;
-
-            color: #746d66;
-
-        }
-
-        .cancel-booking-button {
-
-            background: #f8e7e5;
-
-            color: #a83232;
-
-            border: 1px solid #dfb8b3;
-
-            padding: 8px 12px;
-
-            border-radius: 6px;
-
-            cursor: pointer;
-
-            margin-top: 10px;
-
-        }
-
-        .client-info {
-
-            background: #f5efe5;
-
-            padding: 20px;
-
-            border-radius: 10px;
-
-            margin: 20px 0;
-
-        }
-
-        .client-info p {
-
-            margin: 8px 0;
-
-        }
-
-        .booking-details {
-
-            margin: 8px 0;
-
-        }
-
-        .booking-details summary {
-
-            cursor: pointer;
-
-        }
-
-        .booking-details p {
-
-            margin: 8px 0;
-
-            overflow-wrap: anywhere;
-
-        }
-
-        .write-review-button {
-
-            display: inline-block;
-
-            background: #294333;
-
-            color: #ffffff;
-
-            padding: 9px 14px;
-
-            border-radius: 7px;
-
-            text-decoration: none;
-
-            font-size: 12px;
-
-            white-space: nowrap;
-
-            margin-top: 10px;
-
-        }
-
-        .write-review-button:hover {
-
-            background: #3d6650;
-
-            color: #ffffff;
-
-        }
-
-        .reviewed-label {
-
-            display: inline-block;
-
-            background: #e1eee3;
-
-            color: #28563b;
-
-            padding: 7px 12px;
-
-            border-radius: 20px;
-
-            font-size: 12px;
-
-            margin-top: 10px;
-
-        }
-
-        .client-review-card {
-
-            background: #fffdf8;
-
-            border: 1px solid #ded6c8;
-
-            border-radius: 14px;
-
-            padding: 25px;
-
-            margin-top: 20px;
-
-        }
-
-        .client-review-header {
-
+        .review-summary {
             display: flex;
-
-            justify-content: space-between;
-
-            align-items: flex-start;
-
-            flex-wrap: wrap;
-
+            align-items: center;
             gap: 20px;
-
+            padding-bottom: 22px;
+            margin-bottom: 25px;
+            border-bottom: 1px solid #ded6c8;
         }
 
-        .client-review-card h3 {
-
-            color: #493427;
-
-            margin: 0 0 8px;
-
-        }
-
-        .client-review-provider {
-
-            color: #897567;
-
-            font-size: 14px;
-
-        }
-
-        .client-review-stars {
-
-            color: #c7a35b;
-
-            font-size: 24px;
-
-            letter-spacing: 3px;
-
-            white-space: nowrap;
-
-        }
-
-        .client-review-stars .empty-star {
-
-            color: #d9d2c7;
-
-        }
-
-        .client-review-rating {
-
-            color: #967135;
-
-            font-size: 14px;
-
-            font-weight: bold;
-
-        }
-
-        .client-review-comment {
-
-            color: #626862;
-
-            line-height: 1.8;
-
-            margin: 18px 0;
-
-            white-space: pre-wrap;
-
-            overflow-wrap: anywhere;
-
-        }
-
-        .client-review-date {
-
-            font-size: 12px;
-
-            color: #897567;
-
-        }
-
-        .review-reminder {
-
-            background: #f5efe5;
-
-            border: 1px solid #ded6c8;
-
+        .review-summary img {
+            width: 90px;
+            height: 90px;
+            object-fit: cover;
             border-radius: 10px;
+        }
 
+        .review-summary h2 {
+            color: #294333;
+            margin: 0 0 6px;
+            font-size: 24px;
+        }
+
+        .review-summary p {
+            color: #897567;
+            margin: 4px 0;
+            font-size: 14px;
+        }
+
+        .review-field {
+            margin-bottom: 22px;
+        }
+
+        .review-field > label,
+        .review-field > span.review-label {
+            display: block;
+            font-weight: 600;
+            color: #294333;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+
+        /* Star rating: pure CSS, works with the keyboard */
+
+        .star-rating {
+            display: inline-flex;
+            flex-direction: row-reverse;
+            direction: ltr;
+            gap: 4px;
+        }
+
+        .star-rating input {
+            position: absolute;
+            opacity: 0;
+            width: 1px;
+            height: 1px;
+        }
+
+        .star-rating label {
+            font-size: 38px;
+            line-height: 1;
+            color: #d9d2c7;
+            cursor: pointer;
+            transition: color 0.15s ease;
+        }
+
+        .star-rating label:hover,
+        .star-rating label:hover ~ label,
+        .star-rating input:checked ~ label {
+            color: #c7a35b;
+        }
+
+        .star-rating input:focus-visible + label {
+            outline: 2px solid #294333;
+            outline-offset: 2px;
+            border-radius: 4px;
+        }
+
+        .review-field textarea {
+            display: block;
+            width: 100%;
+            min-height: 140px;
+            padding: 13px 14px;
+            font: inherit;
+            font-size: 15px;
+            color: #294333;
+            background: #ffffff;
+            border: 1px solid #d8d0c2;
+            border-radius: 8px;
+            box-sizing: border-box;
+            resize: vertical;
+        }
+
+        .review-field textarea:focus {
+            outline: none;
+            border-color: #c7a35b;
+            box-shadow: 0 0 0 3px rgba(199, 163, 91, 0.15);
+        }
+
+        .review-actions {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            flex-wrap: wrap;
+        }
+
+        .review-actions button {
+            background: #294333;
+            color: #ffffff;
+            border: none;
+            padding: 14px 28px;
+            border-radius: 6px;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .review-actions button:hover {
+            background: #3d6650;
+        }
+
+        .review-actions a {
+            color: #294333;
+            font-weight: 600;
+        }
+
+        .review-error {
+            padding: 14px;
+            background: #fce8e8;
+            color: #a83232;
+            border-radius: 8px;
+            margin-bottom: 22px;
+        }
+
+        .review-notice {
             padding: 18px;
-
-            margin: 20px 0;
-
+            background: #f3ece2;
+            color: #76602c;
+            border-radius: 8px;
+            line-height: 1.7;
         }
 
-        @media (max-width: 1100px) {
-
-            .dashboard-stats {
-
-                grid-template-columns: repeat(3, 1fr);
-
-            }
-
+        .review-list {
+            list-style: none;
+            margin: 20px 0 0;
+            padding: 0;
+            display: grid;
+            gap: 14px;
         }
 
-        @media (max-width: 800px) {
-
-            .dashboard-stats {
-
-                grid-template-columns: repeat(2, 1fr);
-
-            }
-
+        .review-list li {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding: 16px 18px;
+            background: #ffffff;
+            border: 1px solid #ded6c8;
+            border-radius: 10px;
         }
 
-        @media (max-width: 500px) {
+        .review-list strong {
+            color: #294333;
+        }
 
-            .dashboard-stats {
+        .review-list small {
+            display: block;
+            color: #897567;
+            margin-top: 4px;
+        }
 
-                grid-template-columns: 1fr;
+        .review-list a {
+            background: #c7a35b;
+            color: #203728;
+            padding: 9px 16px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 13px;
+            white-space: nowrap;
+        }
 
+        @media (max-width: 600px) {
+
+            .review-summary {
+                flex-direction: column;
+                align-items: flex-start;
             }
 
+            .star-rating label {
+                font-size: 34px;
+            }
         }
 
     </style>
 
 </head>
 
-<body class="provider-page client-page">
+<body>
 
-<div class="provider-layout">
+<?php include 'header.php'; ?>
 
+<main class="review-page">
 
-    <!-- Client Sidebar -->
+    <a class="profile-link"
+       href="clientdashboard.php#bookings"
+       data-ar="العودة إلى حجوزاتي &larr;">
 
-    <aside class="provider-sidebar">
+        &larr; Back to my bookings
 
-        <a class="provider-brand" href="index.php">
+    </a>
 
-            The Event<br>House
+    <header class="services-heading">
 
-            <span>CLIENT WORKSPACE</span>
+        <p class="services-kicker"
+           data-ar="رأيك يهمنا">
 
-        </a>
+            YOUR OPINION MATTERS
 
-        <nav class="provider-nav"
-             aria-label="Client dashboard">
+        </p>
 
-            <a href="#bookings">
+        <h1 data-ar="اكتب <em>تقييماً</em>">
 
-                My Bookings
+            Write a <em>Review</em>
 
-                <span aria-hidden="true">01</span>
+        </h1>
 
-            </a>
+        <p data-ar="شارك تجربتك لمساعدة الآخرين على اختيار المحترف المناسب.">
 
-            <a href="#reviews">
+            Share your experience to help others choose the right professional.
 
-                My Reviews
+        </p>
 
-                <span aria-hidden="true">02</span>
-
-            </a>
-
-            <a href="services.php">
-
-                Browse Services
-
-                <span aria-hidden="true">03</span>
-
-            </a>
-
-            <a href="professionals.php">
-
-                Browse Professionals
-
-                <span aria-hidden="true">04</span>
-
-            </a>
-
-            <a href="#profile">
-
-                My Profile
-
-                <span aria-hidden="true">05</span>
-
-            </a>
-
-        </nav>
-
-        <a class="provider-home" href="index.php">
-
-            &larr; Back to Home
-
-        </a>
-
-    </aside>
+    </header>
 
 
-    <main class="provider-main">
+    <?php if (!$booking_id): ?>
 
+        <!-- No booking selected: list bookings waiting for a review -->
 
-        <!-- Dashboard Header -->
+        <div class="review-card">
 
-        <header class="provider-heading">
+            <?php if (empty($waiting)): ?>
 
-            <div>
+                <p class="review-notice"
+                   data-ar="ليس لديك حجوزات مكتملة بانتظار التقييم. يمكنك التقييم بعد أن يُكمل مقدم الخدمة حجزك.">
 
-                <p class="provider-kicker">
-
-                    YOUR NEXT CELEBRATION STARTS HERE
+                    You have no completed bookings waiting for a review.
+                    You can review a booking after the provider marks it as completed.
 
                 </p>
-
-                <h1>Client Dashboard</h1>
-
-                <p>
-
-                    Welcome, <?= e($client['name']) ?>!
-
-                </p>
-
-                <p>
-
-                    View your bookings, explore services
-                    and read your reviews.
-
-                </p>
-
-            </div>
-
-            <a class="provider-primary"
-               href="professionals.php">
-
-                Request a Booking &rarr;
-
-            </a>
-
-        </header>
-
-
-        <!-- Dashboard Statistics -->
-
-        <div class="dashboard-stats">
-
-            <div class="dashboard-stat">
-
-                <span>Total Bookings</span>
-
-                <strong><?= count($bookings) ?></strong>
-
-            </div>
-
-            <div class="dashboard-stat">
-
-                <span>Pending</span>
-
-                <strong><?= $pending_count ?></strong>
-
-            </div>
-
-            <div class="dashboard-stat">
-
-                <span>Accepted</span>
-
-                <strong><?= $accepted_count ?></strong>
-
-            </div>
-
-            <div class="dashboard-stat">
-
-                <span>Completed</span>
-
-                <strong><?= $completed_count ?></strong>
-
-            </div>
-
-            <div class="dashboard-stat">
-
-                <span>My Reviews</span>
-
-                <strong><?= count($reviews) ?></strong>
-
-            </div>
-
-        </div>
-
-
-        <!-- Review Reminder -->
-
-        <?php if ($reviewable_count > 0): ?>
-
-            <div class="review-reminder">
-
-                <strong>
-
-                    Share your experience!
-
-                </strong>
-
-                <p>
-
-                    You have <?= $reviewable_count ?>
-                    completed booking(s) waiting for a review.
-
-                </p>
-
-                <a class="write-review-button"
-                   href="addreview.php">
-
-                    Write a Review &rarr;
-
-                </a>
-
-            </div>
-
-        <?php endif; ?>
-
-
-        <!-- My Bookings -->
-
-        <section class="provider-panel"
-                 id="bookings"
-                 aria-labelledby="bookings-title">
-
-            <h2 id="bookings-title">
-
-                My Bookings
-
-            </h2>
-
-            <p>
-
-                Track and manage your booking requests.
-
-            </p>
-
-
-            <!-- Booking Messages -->
-
-            <?php if (
-                    is_string($booking_status) &&
-                    isset($booking_messages[$booking_status])
-            ): ?>
-
-                <p role="status"
-                   class="<?= $booking_status === 'error'
-                           ? 'dashboard-error'
-                           : 'dashboard-message' ?>">
-
-                    <?= e($booking_messages[$booking_status]) ?>
-
-                </p>
-
-            <?php endif; ?>
-
-
-            <div class="provider-table-scroll">
-
-                <table>
-
-                    <thead>
-
-                    <tr>
-
-                        <th>Professional</th>
-
-                        <th>Service</th>
-
-                        <th>Event Date</th>
-
-                        <th>Location</th>
-
-                        <th>Price (ILS)</th>
-
-                        <th>Status</th>
-
-                        <th>Actions</th>
-
-                    </tr>
-
-                    </thead>
-
-                    <tbody>
-
-                    <?php if (empty($bookings)): ?>
-
-                        <tr>
-
-                            <td colspan="7">
-
-                                You have not made any bookings yet.
-
-                                <a class="provider-text-link"
-                                   href="professionals.php">
-
-                                    Browse Professionals &rarr;
-
-                                </a>
-
-                            </td>
-
-                        </tr>
-
-                    <?php else: ?>
-
-                        <?php foreach ($bookings as $booking): ?>
-
-                            <tr>
-
-                                <!-- Professional -->
-
-                                <td>
-
-                                    <a class="provider-text-link"
-                                       href="professional-profile.php?id=<?= (int) $booking['provider_id'] ?>">
-
-                                        <?= e($booking['provider_name']) ?>
-
-                                    </a>
-
-                                </td>
-
-
-                                <!-- Service -->
-
-                                <td>
-
-                                    <?= e($booking['service_name']) ?>
-
-                                </td>
-
-
-                                <!-- Event Date -->
-
-                                <td>
-
-                                    <?= e($booking['event_date']) ?>
-
-                                </td>
-
-
-                                <!-- Location -->
-
-                                <td>
-
-                                    <?= e($booking['location']) ?>
-
-                                </td>
-
-
-                                <!-- Price -->
-
-                                <td>
-
-                                    <?= number_format(
-                                            (float) $booking['price'], 2
-                                    ) ?>
-
-                                </td>
-
-
-                                <!-- Status -->
-
-                                <td>
-
-                                    <span class="booking-status status-<?= e($booking['status']) ?>">
-
-                                        <?= e(
-                                                $booking_statuses[$booking['status']]
-                                                ?? $booking['status']
-                                        ) ?>
-
-                                    </span>
-
-                                </td>
-
-
-                                <!-- Actions -->
-
-                                <td>
-
-                                    <details class="booking-details">
-
-                                        <summary class="provider-text-link">
-
-                                            View Details
-
-                                        </summary>
-
-                                        <p>
-
-                                            Booking ID:
-
-                                            <?= (int) $booking['id'] ?>
-
-                                        </p>
-
-                                        <p>
-
-                                            Phone:
-
-                                            <?= e($booking['phone']) ?>
-
-                                        </p>
-
-                                        <p>
-
-                                            Event details:
-
-                                            <?= e(
-                                                    $booking['details']
-                                                            ?: 'No additional details.'
-                                            ) ?>
-
-                                        </p>
-
-                                        <p>
-
-                                            Requested on:
-
-                                            <?= e($booking['created_at']) ?>
-
-                                        </p>
-
-                                    </details>
-
-
-                                    <!-- Cancel Booking -->
-
-                                    <?php if ($booking['status'] === 'pending'): ?>
-
-                                        <form
-                                                action="cancelbooking.php"
-                                                method="post"
-                                                onsubmit="return confirm('Are you sure you want to cancel this booking?');">
-
-                                            <input
-                                                    type="hidden"
-                                                    name="booking_id"
-                                                    value="<?= (int) $booking['id'] ?>">
-
-                                            <input
-                                                    type="hidden"
-                                                    name="csrf_token"
-                                                    value="<?= e($_SESSION['booking_csrf']) ?>">
-
-                                            <button
-                                                    type="submit"
-                                                    class="cancel-booking-button">
-
-                                                Cancel Booking
-
-                                            </button>
-
-                                        </form>
-
-
-                                        <!-- Completed Booking -->
-
-                                    <?php elseif ($booking['status'] === 'completed'): ?>
-
-
-                                        <?php if (empty($booking['review_id'])): ?>
-
-                                            <a class="write-review-button"
-                                               href="addreview.php?booking_id=<?= (int) $booking['id'] ?>">
-
-                                                Write a Review
-
-                                            </a>
-
-
-                                        <?php else: ?>
-
-                                            <span class="reviewed-label">
-
-                                                &#10003; Reviewed
-
-                                            </span>
-
-                                            <p class="client-review-rating">
-
-                                                <?= (int) $booking['review_rating'] ?>/5
-
-                                            </p>
-
-                                        <?php endif; ?>
-
-                                    <?php endif; ?>
-
-                                </td>
-
-                            </tr>
-
-                        <?php endforeach; ?>
-
-                    <?php endif; ?>
-
-                    </tbody>
-
-                </table>
-
-            </div>
-
-        </section>
-
-
-        <!-- My Reviews -->
-
-        <section class="provider-panel"
-                 id="reviews"
-                 aria-labelledby="reviews-title">
-
-            <h2 id="reviews-title">
-
-                My Reviews
-
-            </h2>
-
-            <p>
-
-                You have written <?= count($reviews) ?> review(s).
-
-            </p>
-
-
-            <?php if (empty($reviews)): ?>
-
-                <p>
-
-                    You have not written any reviews yet.
-
-                </p>
-
-                <?php if ($reviewable_count > 0): ?>
-
-                    <a class="write-review-button"
-                       href="addreview.php">
-
-                        Write Your First Review &rarr;
-
-                    </a>
-
-                <?php endif; ?>
-
 
             <?php else: ?>
 
+                <p data-ar="اختر الحجز الذي تريد تقييمه:">
 
-                <?php foreach ($reviews as $review): ?>
+                    Choose the booking you want to review:
 
-                    <article class="client-review-card">
+                </p>
 
-                        <div class="client-review-header">
+                <ul class="review-list">
 
-                            <div>
+                    <?php foreach ($waiting as $item): ?>
 
-                                <h3>
-
-                                    <?= e($review['service_name']) ?>
-
-                                </h3>
-
-                                <p class="client-review-provider">
-
-                                    Provided by:
-
-                                    <a href="professional-profile.php?id=<?= (int) $review['provider_id'] ?>">
-
-                                        <?= e($review['provider_name']) ?>
-
-                                    </a>
-
-                                </p>
-
-                            </div>
-
-
-                            <!-- Display Rating Stars -->
+                        <li>
 
                             <div>
 
-                                <div class="client-review-stars"
-                                     aria-label="<?= (int) $review['rating'] ?> out of 5 stars">
+                                <strong><?= e($item['service_name']) ?></strong>
 
-                                    <?php for ($i = 1; $i <= 5; $i++): ?>
-
-                                        <?php if ($i <= (int) $review['rating']): ?>
-
-                                            <span aria-hidden="true">&#9733;</span>
-
-                                        <?php else: ?>
-
-                                            <span class="empty-star" aria-hidden="true">&#9733;</span>
-
-                                        <?php endif; ?>
-
-                                    <?php endfor; ?>
-
-                                </div>
-
-                                <p class="client-review-rating">
-
-                                    <?= (int) $review['rating'] ?> / 5
-
-                                </p>
+                                <small>
+                                    <?= e($item['provider_name']) ?>
+                                    &middot;
+                                    <?= e(date('d M Y', strtotime($item['event_date']))) ?>
+                                </small>
 
                             </div>
 
-                        </div>
+                            <a href="addreview.php?booking_id=<?= (int) $item['id'] ?>"
+                               data-ar="اكتب تقييماً">
 
+                                Write a Review
 
-                        <!-- Review Comment -->
+                            </a>
 
-                        <p class="client-review-comment"><?= e($review['comment']) ?></p>
+                        </li>
 
+                    <?php endforeach; ?>
 
-                        <!-- Review Date -->
-
-                        <p class="client-review-date">
-
-                            Event date:
-
-                            <?= e($review['event_date']) ?>
-
-                        </p>
-
-                        <p class="client-review-date">
-
-                            Reviewed on:
-
-                            <?= e(
-                                    date(
-                                            'd M Y',
-                                            strtotime($review['created_at'])
-                                    )
-                            ) ?>
-
-                        </p>
-
-                    </article>
-
-                <?php endforeach; ?>
-
+                </ul>
 
             <?php endif; ?>
 
-        </section>
+        </div>
 
+    <?php elseif (!$booking): ?>
 
-        <!-- My Profile -->
+        <!-- The booking cannot be reviewed -->
 
-        <section class="provider-panel"
-                 id="profile"
-                 aria-labelledby="profile-title">
+        <div class="review-card">
 
-            <h2 id="profile-title">
+            <p class="review-notice"
+               data-ar="لا يمكن تقييم هذا الحجز. يمكنك تقييم حجوزاتك المكتملة فقط.">
 
-                My Profile
+                This booking cannot be reviewed. You can only review your own completed bookings.
 
-            </h2>
+            </p>
 
-            <div class="client-info">
+        </div>
 
-                <p>
+    <?php elseif ($already_reviewed): ?>
 
-                    <strong>Name:</strong>
+        <!-- Already reviewed -->
 
-                    <?= e($client['name']) ?>
+        <div class="review-card">
 
-                </p>
+            <p class="review-notice"
+               data-ar="لقد قمت بتقييم هذا الحجز من قبل. شكراً لك!">
 
-                <p>
+                You have already reviewed this booking. Thank you!
 
-                    <strong>Email:</strong>
+            </p>
 
-                    <?= e($client['email']) ?>
+        </div>
 
-                </p>
+    <?php else: ?>
 
-                <p>
+        <!-- Review form -->
 
-                    <strong>Account Type:</strong>
+        <div class="review-card">
 
-                    Client
+            <div class="review-summary">
 
-                </p>
+                <?php if (!empty($booking['service_image'])): ?>
+
+                    <img src="<?= e($booking['service_image']) ?>"
+                         alt="<?= e($booking['service_name']) ?>">
+
+                <?php endif; ?>
+
+                <div>
+
+                    <h2><?= e($booking['service_name']) ?></h2>
+
+                    <p>
+                        <span data-ar="مقدم الخدمة:">Provided by:</span>
+                        <?= e($booking['provider_name']) ?>
+                    </p>
+
+                    <p>
+                        <span data-ar="تاريخ المناسبة:">Event date:</span>
+                        <?= e(date('d M Y', strtotime($booking['event_date']))) ?>
+                    </p>
+
+                </div>
 
             </div>
 
-        </section>
 
-    </main>
+            <?php if ($error !== ''): ?>
 
-</div>
+                <p class="review-error" role="alert">
+                    <?= e($error) ?>
+                </p>
+
+            <?php endif; ?>
+
+
+            <form action="addreview.php?booking_id=<?= (int) $booking['id'] ?>"
+                  method="post">
+
+                <input type="hidden"
+                       name="csrf_token"
+                       value="<?= e($_SESSION['review_csrf']) ?>">
+
+                <input type="hidden"
+                       name="booking_id"
+                       value="<?= (int) $booking['id'] ?>">
+
+
+                <!-- Rating -->
+
+                <div class="review-field">
+
+                    <span class="review-label"
+                          id="rating-label"
+                          data-ar="تقييمك">
+
+                        Your rating
+
+                    </span>
+
+                    <div class="star-rating"
+                         role="radiogroup"
+                         aria-labelledby="rating-label">
+
+                        <?php for ($i = 5; $i >= 1; $i--): ?>
+
+                            <input type="radio"
+                                   id="star-<?= $i ?>"
+                                   name="rating"
+                                   value="<?= $i ?>"
+                                    <?= (int) $rating === $i ? 'checked' : '' ?>
+                                   required>
+
+                            <label for="star-<?= $i ?>"
+                                   title="<?= $i ?> / 5">&#9733;</label>
+
+                        <?php endfor; ?>
+
+                    </div>
+
+                </div>
+
+
+                <!-- Comment -->
+
+                <div class="review-field">
+
+                    <label for="review-comment"
+                           data-ar="تعليقك">
+
+                        Your comment
+
+                    </label>
+
+                    <textarea id="review-comment"
+                              name="comment"
+                              maxlength="2000"
+                              placeholder="How was your experience?"
+                              data-ph-en="How was your experience?"
+                              data-ph-ar="كيف كانت تجربتك؟"
+                              required><?= e($comment) ?></textarea>
+
+                </div>
+
+
+                <div class="review-actions">
+
+                    <button type="submit"
+                            data-ar="إرسال التقييم">
+
+                        Submit Review
+
+                    </button>
+
+                    <a href="clientdashboard.php#bookings"
+                       data-ar="إلغاء">
+
+                        Cancel
+
+                    </a>
+
+                </div>
+
+            </form>
+
+        </div>
+
+    <?php endif; ?>
+
+</main>
+
+<footer>
+
+    <video class="footer-video"
+           autoplay
+           muted
+           loop
+           playsinline
+           preload="metadata"
+           aria-hidden="true">
+
+        <source src="videos/wedding-floral-lights.mp4"
+                type="video/mp4">
+
+    </video>
+
+    <div class="footer-content">
+
+        <div class="footer-brand">
+
+            <h2 data-ar="بيت المناسبات">The Event House</h2>
+
+            <p data-ar="اعثر على محترفين محليين يجعلون مناسبتك مميزة.">
+                Find local professionals to help make your event special.
+            </p>
+
+        </div>
+
+        <div class="footer-links" aria-label="Footer links">
+
+            <a href="index.php" data-ar="الرئيسية">Home</a>
+            <a href="services.php" data-ar="الخدمات">Services</a>
+            <a href="about.php" data-ar="من نحن">About</a>
+            <a href="contact.php" data-ar="اتصل بنا">Contact</a>
+
+        </div>
+
+    </div>
+
+    <p class="footer-copyright"
+       data-ar="&copy; 2026 بيت المناسبات. جميع الحقوق محفوظة.">
+
+        &copy; 2026 The Event House. All rights reserved.
+
+    </p>
+
+</footer>
 
 </body>
-
 </html>
