@@ -102,7 +102,7 @@ $sql = "
 
         ON services.provider_id = ratings.provider_id
 
-    WHERE users.role = 'provider'
+    WHERE users.role = 'provider' AND services.status = 'approved'
 ";
 
 $params = [];
