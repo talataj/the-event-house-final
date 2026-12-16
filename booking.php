@@ -1,3 +1,4 @@
+
 <?php
 require_once __DIR__ . '/config.php';
 
@@ -23,10 +24,8 @@ $details = '';
 // Validate service ID
 
 if (!$service_id || $service_id < 1) {
-
     header('Location: professionals.php');
     exit;
-
 }
 
 // Get client information
@@ -43,13 +42,11 @@ $stmt->execute([$client_id]);
 $client = $stmt->fetch();
 
 if (!$client) {
-
     header('Location: logout.php');
     exit;
-
 }
 
-// Get selected service and provider
+// Get approved service and provider
 
 $stmt = db()->prepare(
         "SELECT
@@ -65,6 +62,7 @@ $stmt = db()->prepare(
      INNER JOIN users
         ON services.provider_id = users.id
      WHERE services.id = ?
+     AND services.status = 'approved'
      AND users.role = 'provider'"
 );
 
@@ -73,19 +71,15 @@ $stmt->execute([$service_id]);
 $service = $stmt->fetch();
 
 if (!$service) {
-
     http_response_code(404);
     exit('Service not found.');
-
 }
 
 // CSRF protection
 
 if (empty($_SESSION['booking_csrf'])) {
-
     $_SESSION['booking_csrf'] =
             bin2hex(random_bytes(32));
-
 }
 
 // Process booking form
@@ -153,76 +147,143 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Check availability and save booking
+
     if ($error === '') {
+
         $pdo = db();
+
         try {
+
             $pdo->beginTransaction();
 
             // Serialize booking operations for the same provider.
+
             $stmt = $pdo->prepare(
                     "SELECT id FROM users
-                 WHERE id = ? AND role = 'provider' FOR UPDATE"
+                 WHERE id = ?
+                 AND role = 'provider'
+                 FOR UPDATE"
             );
-            $stmt->execute([(int) $service['provider_id']]);
+
+            $stmt->execute([
+                    (int) $service['provider_id']
+            ]);
+
             if (!$stmt->fetch()) {
+
                 $error = 'This service is no longer available.';
+
             } else {
+
+                // Verify that the service is still approved.
+
                 $stmt = $pdo->prepare(
                         "SELECT id, price FROM services
-                     WHERE id = ? AND provider_id = ? FOR UPDATE"
+                     WHERE id = ?
+                     AND provider_id = ?
+                     AND status = 'approved'
+                     FOR UPDATE"
                 );
-                $stmt->execute([$service_id, $service['provider_id']]);
+
+                $stmt->execute([
+                        $service_id,
+                        $service['provider_id']
+                ]);
+
                 $currentService = $stmt->fetch();
 
                 if (!$currentService) {
+
                     $error = 'This service is no longer available.';
+
                 } else {
+
                     // Check all services belonging to this provider.
+
                     $stmt = $pdo->prepare(
                             "SELECT b.id FROM bookings b
                          INNER JOIN services s ON s.id = b.service_id
-                         WHERE s.provider_id = ? AND b.event_date = ?
+                         WHERE s.provider_id = ?
+                         AND b.event_date = ?
                          AND b.status IN ('accepted', 'completed')
                          LIMIT 1 FOR UPDATE"
                     );
-                    $stmt->execute([$service['provider_id'], $event_date]);
+
+                    $stmt->execute([
+                            $service['provider_id'],
+                            $event_date
+                    ]);
+
                     if ($stmt->fetch()) {
+
                         $error = 'This provider is already booked on the selected date. Please choose another date.';
+
                     } else {
+
                         $stmt = $pdo->prepare(
                                 "INSERT INTO bookings
                              (client_id, service_id, phone, event_date,
                               location, details, price, status)
                              VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')"
                         );
+
                         $stmt->execute([
-                                $client_id, $service_id, $phone, $event_date,
-                                $location, $details, $currentService['price']
+                                $client_id,
+                                $service_id,
+                                $phone,
+                                $event_date,
+                                $location,
+                                $details,
+                                $currentService['price']
                         ]);
+
                         if ($stmt->rowCount() !== 1) {
+
                             $error = 'Unable to save booking. Please try again.';
+
                         }
+
                     }
+
                 }
+
             }
 
             if ($error !== '') {
+
                 $pdo->rollBack();
+
             } else {
+
                 $pdo->commit();
+
                 $_SESSION['booking_success'] = true;
-                $_SESSION['booking_csrf'] = bin2hex(random_bytes(32));
-                header('Location: booking.php?service_id=' . $service_id);
+
+                $_SESSION['booking_csrf'] =
+                        bin2hex(random_bytes(32));
+
+                header(
+                        'Location: booking.php?service_id=' . $service_id
+                );
+
                 exit;
+
             }
+
         } catch (PDOException $ex) {
+
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
+
             error_log($ex->getMessage());
+
             $error = 'Unable to save booking. Please try again.';
+
         }
+
     }
+
 }
 
 // Success message
@@ -478,9 +539,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="الاسم الكامل">
-                Full name
-            </span>
+                <span data-ar="الاسم الكامل">
+                    Full name
+                </span>
 
                 <input type="text"
                        name="name"
@@ -494,9 +555,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="البريد الإلكتروني">
-                Email
-            </span>
+                <span data-ar="البريد الإلكتروني">
+                    Email
+                </span>
 
                 <input type="email"
                        name="email"
@@ -510,9 +571,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="رقم الهاتف">
-                Phone
-            </span>
+                <span data-ar="رقم الهاتف">
+                    Phone
+                </span>
 
                 <input type="tel"
                        name="phone"
@@ -528,9 +589,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="تاريخ المناسبة">
-                Event date
-            </span>
+                <span data-ar="تاريخ المناسبة">
+                    Event date
+                </span>
 
                 <input type="date"
                        name="date"
@@ -543,7 +604,8 @@ unset($_SESSION['booking_success']);
                 <small id="event-date-help"
                        data-ar="اختر تاريخ اليوم أو تاريخاً لاحقاً. يتم التحقق من توفر الموعد عند الإرسال.">
 
-                    Choose today's date or a later date. Availability is checked when you submit.
+                    Choose today's date or a later date.
+                    Availability is checked when you submit.
 
                 </small>
 
@@ -554,9 +616,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="مقدم الخدمة">
-                Professional
-            </span>
+                <span data-ar="مقدم الخدمة">
+                    Professional
+                </span>
 
                 <input type="text"
                        value="<?= e($service['provider_name']) ?>"
@@ -569,9 +631,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="الخدمة المختارة">
-                Selected service
-            </span>
+                <span data-ar="الخدمة المختارة">
+                    Selected service
+                </span>
 
                 <input type="text"
                        value="<?= e($service['service_name']) ?>"
@@ -584,9 +646,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="السعر بالشيكل">
-                Price (ILS)
-            </span>
+                <span data-ar="السعر بالشيكل">
+                    Price (ILS)
+                </span>
 
                 <input type="text"
                        value="<?= number_format(
@@ -601,9 +663,9 @@ unset($_SESSION['booking_success']);
 
             <label>
 
-            <span data-ar="موقع المناسبة">
-                Event location
-            </span>
+                <span data-ar="موقع المناسبة">
+                    Event location
+                </span>
 
                 <input type="text"
                        name="location"
@@ -621,9 +683,9 @@ unset($_SESSION['booking_success']);
 
             <label class="booking-notes">
 
-            <span data-ar="تفاصيل المناسبة">
-                Event details
-            </span>
+                <span data-ar="تفاصيل المناسبة">
+                    Event details
+                </span>
 
                 <textarea
                         name="details"
