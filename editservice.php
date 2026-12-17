@@ -213,7 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      service_type = ?,
                      description = ?,
                      price = ?,
-                     service_image = ?
+                     service_image = ?, status = 'pending'
                  WHERE id = ?
                  AND provider_id = ?"
             );
