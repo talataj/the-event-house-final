@@ -1105,6 +1105,18 @@ $booking_status = $_GET['booking'] ?? '';
                     <strong>Account Type:</strong>
                     Client
                 </p>
+                <p style="margin-top: 20px;">
+                    <a href="editprofile.php"
+                       style="display: inline-block;
+              background: #264636;
+              color: white;
+              padding: 12px 24px;
+              border-radius: 8px;
+              text-decoration: none;
+              font-weight: 600;">
+                        Edit Profile &rarr;
+                    </a>
+                </p>
 
             </div>
 
