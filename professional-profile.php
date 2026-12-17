@@ -68,7 +68,7 @@ if ($id && $id > 0) {
                 "SELECT id, service_name, service_type,
                     description, price, service_image
              FROM services
-             WHERE provider_id = ?
+             WHERE provider_id = ? AND status = 'approved'
              ORDER BY created_at DESC, id DESC"
         );
 

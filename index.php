@@ -50,11 +50,11 @@ try {
          FROM services s
          INNER JOIN users u
             ON s.provider_id = u.id
-         WHERE u.role = 'provider'
+         WHERE u.role = 'provider' AND s.status = 'approved'
            AND s.id = (
                 SELECT MAX(s2.id)
                 FROM services s2
-                WHERE s2.provider_id = s.provider_id
+                WHERE s2.provider_id = s.provider_id AND s2.status = 'approved'
            )
          ORDER BY s.id DESC
          LIMIT 3"
